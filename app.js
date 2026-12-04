@@ -8,15 +8,259 @@ import {
   savePackageTemplate, archivePackageTemplate, deletePackageTemplate, duplicatePackageTemplate, createClient, updateClient, archiveClient, deleteClient, createProject, updateProject, setProjectAssignments, archiveProject, deleteProject,
   createTask, updateTask, deleteTask, approveUser, updateAccountAccess, rejectUser, updateUserProfile, createWorkerInvite, linkClientUser, unlinkClientUser, ensureClientLinkForUser,
   createContract, updateContract, archiveContract, voidContract, deleteContract, createInvoice, updateInvoice, issueInvoice, voidInvoice, deleteDraftInvoice, createInvoiceRevision, submitPayment, verifyPayment, createExpense, updateExpense, recordExpense, voidExpense, deleteDraftExpense,
-  createMoodboard, addMoodboardItem, updateMoodboard, updateMoodboardItem, deleteMoodboardItem, deleteMoodboard, createPreview, updatePreview, deletePreview, savePortfolioItem, markOnboardingComplete, recordProjectActivity, cleanupTestData, saveWorkflowTemplate, archiveWorkflowTemplate, deleteWorkflowTemplate, recordTermsAcceptance, submitPublicPackageRequest,
+  createMoodboard, addMoodboardItem, updateMoodboard, updateMoodboardItem, deleteMoodboardItem, deleteMoodboard, createPreview, updatePreview, deletePreview, savePortfolioItem, markOnboardingComplete, recordProjectActivity, cleanupTestData, saveWorkflowTemplate, archiveWorkflowTemplate, deleteWorkflowTemplate, recordTermsAcceptance, submitPublicPackageRequest, getHandoverProject, syncProjectHandoverAsset,
 } from './services/firestore.js';
+import { mountTaskTrendsChart } from './dist/task-trends-chart.js';
 
+const DRIVE_UPLOAD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwxT3WzO0iWJb372LA2FDQjAHrfUqH90YFZ2m74zSkoFFQIovYUFClQ4TjQ6FkbMF2V/exec';
+
+// TEMPORARY UI PREVIEW BYPASS — set to false to re-enable Firebase Authentication
+const BYPASS_AUTH_FOR_UI_PREVIEW = true;
+const MOCK_PREVIEW_AUTH_USER = {
+  uid: 'preview-owner',
+  email: 'wisdom@wiscode.studio',
+  displayName: 'Wisdom',
+  isAnonymous: false,
+};
+const MOCK_PREVIEW_PROFILE = {
+  id: 'preview-owner',
+  displayName: 'Wisdom',
+  email: 'wisdom@wiscode.studio',
+  role: 'owner',
+  roles: ['owner'],
+  defaultWorkspace: 'owner',
+  status: 'active',
+  title: 'Creative Director',
+  company: 'Wiscode Studio',
+  phone: '+234 808 157 1801',
+  profilePhotoUrl: '',
+  onboardingComplete: true,
+  onboardingEligible: false,
+};
+const MOCK_PREVIEW_SETTINGS = {
+  id: 'studio',
+  brandName: 'Wiscode Studio',
+  registeredCompanyName: 'Wiscode Innovations Limited',
+  registrationNumber: 'RC-7124890',
+  currency: 'NGN',
+  brandFont: 'Space Grotesk',
+  defaultDepositRate: 0.5,
+  requireFullPaymentToRelease: true,
+};
+function getHandoverParam() {
+  try {
+    if (typeof URLSearchParams === 'undefined' || !location?.search) return '';
+    return String(new URLSearchParams(location.search).get('handover') || '').trim();
+  } catch {
+    return '';
+  }
+}
+function isCompletedProject(p) {
+  if (!p) return false;
+  return ['completed', 'closed'].includes(String(p.status || '').toLowerCase()) || Number(p.progress || 0) >= 100;
+}
+function handoverUrlFor(projectId) {
+  const origin = typeof location !== 'undefined' && location.origin ? location.origin : '';
+  const pathname = typeof location !== 'undefined' && location.pathname ? location.pathname : '/';
+  return `${origin}${pathname}?handover=${encodeURIComponent(projectId)}`;
+}
+function createMockPreviewWorkspace() {
+  const now = new Date();
+  const isoOffsetDays = (days) => new Date(now.getTime() + days * 86400000).toLocaleDateString('en-CA');
+  const isoMonthsAgo = (months, day = 14) => new Date(now.getFullYear(), now.getMonth() - months, day).toLocaleDateString('en-CA');
+  const today = isoOffsetDays(0);
+  const nextWeek = isoOffsetDays(7);
+  const inTwoWeeks = isoOffsetDays(14);
+  const lastWeek = isoOffsetDays(-5);
+  return {
+    ...emptyWorkspace(),
+    users: [
+      MOCK_PREVIEW_PROFILE,
+      { id: 'worker-ada', displayName: 'Adaeze Okafor', email: 'adaeze@wiscode.studio', role: 'lead_designer', roles: ['lead_designer'], status: 'active', title: 'Brand & Identity Lead' },
+      { id: 'worker-tunde', displayName: 'Tunde Adeyemi', email: 'tunde@wiscode.studio', role: 'project_manager', roles: ['project_manager', 'designer'], status: 'active', title: 'Production Manager' },
+      { id: 'pending-zainab', displayName: 'Zainab Bello', email: 'zainab@wiscode.studio', role: 'pending', roles: [], requestedRole: 'worker', status: 'pending', title: 'Motion Designer' },
+    ],
+    clients: [
+      { id: 'cli-kora', name: 'Kora Botanics', email: 'hello@korabotanics.co', company: 'Kora Botanics Ltd', phone: '+234 803 412 9001', status: 'active', archived: false },
+      { id: 'cli-velo', name: 'Velo Mobility', email: 'brand@velomobility.io', company: 'Velo Urban Transit', phone: '+234 809 221 4408', status: 'active', archived: false },
+      { id: 'cli-luma', name: 'Luma Hospitality', email: 'ops@lumahotels.com', company: 'Luma Suites Group', phone: '+234 812 550 1190', status: 'active', archived: false },
+    ],
+    projects: [
+      {
+        id: 'proj-kora',
+        name: 'Kora Botanics Rebrand & Packaging',
+        clientId: 'cli-kora',
+        clientName: 'Kora Botanics',
+        type: 'brand-identity',
+        commercialRoute: 'milestone',
+        contractValue: 2400000,
+        currency: 'NGN',
+        status: 'active',
+        deadline: nextWeek,
+        progress: 67,
+        archived: false,
+        accessUserIds: ['preview-owner', 'worker-ada', 'worker-tunde'],
+        managementUserIds: ['preview-owner', 'worker-tunde'],
+        workerIds: ['worker-ada', 'worker-tunde'],
+        finalAssetsUrl: 'https://drive.google.com/drive/folders/1WiscodeKoraFinalAssetsMaster',
+        handoverMessage: 'Thank you for trusting Wiscode Studio with the Kora Botanics transformation. Your complete unwatermarked packaging dielines, typography systems, and print-ready masters are ready below.',
+        internalNotes: 'Client approved packaging dielines for 3 SKUs. Final typography kerning review scheduled for Thursday.',
+      },
+      {
+        id: 'proj-velo',
+        name: 'Velo Launch Campaign & Web Experience',
+        clientId: 'cli-velo',
+        clientName: 'Velo Mobility',
+        type: 'web-product',
+        commercialRoute: 'fixed',
+        contractValue: 3800000,
+        currency: 'NGN',
+        status: 'active',
+        deadline: inTwoWeeks,
+        progress: 50,
+        archived: false,
+        accessUserIds: ['preview-owner', 'worker-ada'],
+        managementUserIds: ['preview-owner'],
+        workerIds: ['worker-ada'],
+        finalAssetsUrl: 'https://firebasestorage.googleapis.com/v0/b/studiodesk-20dc6.firebasestorage.app/o/handovers%2Fvelo-launch-masters.zip?alt=media',
+        internalNotes: 'Hero motion direction signed off. Awaiting updated fleet photography from client team.',
+      },
+      {
+        id: 'proj-luma',
+        name: 'Luma Suites Digital Identity',
+        clientId: 'cli-luma',
+        clientName: 'Luma Hospitality',
+        type: 'brand-identity',
+        commercialRoute: 'milestone',
+        contractValue: 1650000,
+        currency: 'NGN',
+        status: 'active',
+        deadline: inTwoWeeks,
+        progress: 25,
+        archived: false,
+        accessUserIds: ['preview-owner', 'worker-tunde'],
+        managementUserIds: ['preview-owner'],
+        workerIds: ['worker-tunde'],
+        internalNotes: 'Discovery workshop complete; moodboard presentation ready for internal review.',
+      },
+      {
+        id: 'proj-aura',
+        name: 'Aura Skincare Brand Architecture',
+        clientId: 'cli-kora',
+        clientName: 'Kora Botanics',
+        type: 'brand-identity',
+        commercialRoute: 'milestone',
+        contractValue: 2950000,
+        currency: 'NGN',
+        status: 'completed',
+        deadline: isoMonthsAgo(1, 20),
+        progress: 100,
+        archived: false,
+        assetFormat: 'SVG · PDF/X-4 · Figma · 4K PNG Masters',
+        finalAssetsUrl: 'https://drive.google.com/drive/folders/1WiscodeAuraFinalAssetsMaster',
+        handoverMessage: 'It has been a privilege crafting the Aura Skincare Brand Architecture with your team. Every unwatermarked vector master, print specification, and brand guideline book is packaged and ready for your launch.',
+        accessUserIds: ['preview-owner', 'worker-ada'],
+        managementUserIds: ['preview-owner'],
+        workerIds: ['worker-ada'],
+        internalNotes: 'Final QA cleared and full invoice settled. Ready for client handover.',
+      },
+      {
+        id: 'proj-solis',
+        name: 'Solis Urban Mobility Identity & Deck',
+        clientId: 'cli-velo',
+        clientName: 'Velo Mobility',
+        type: 'brand-identity',
+        commercialRoute: 'fixed',
+        contractValue: 2150000,
+        currency: 'NGN',
+        status: 'completed',
+        deadline: isoMonthsAgo(2, 18),
+        progress: 100,
+        archived: false,
+        assetFormat: 'Keynote · Figma · Vector Brand Kit',
+        finalAssetsUrl: 'https://firebasestorage.googleapis.com/v0/b/studiodesk-20dc6.firebasestorage.app/o/handovers%2Fsolis-final-master-pack.zip?alt=media',
+        handoverMessage: 'Thank you for partnering with Wiscode Studio on the Solis Urban Mobility Identity & Deck. Your complete unwatermarked investor deck and vector identity vault are unlocked below.',
+        accessUserIds: ['preview-owner', 'worker-tunde'],
+        managementUserIds: ['preview-owner', 'worker-tunde'],
+        workerIds: ['worker-tunde'],
+        internalNotes: 'Delivered to executive team; zero revisions pending.',
+      },
+    ],
+    tasks: [
+      // Month -5
+      { id: 'task-m5-1', projectId: 'proj-solis', title: 'Discovery research & competitor audit', status: 'approved', deadline: isoMonthsAgo(5, 10), completedAt: isoMonthsAgo(5, 11), assigneeIds: ['worker-ada'], sortOrder: 1, archived: false },
+      { id: 'task-m5-2', projectId: 'proj-solis', title: 'Visual territories & moodboard sprint', status: 'done', deadline: isoMonthsAgo(5, 18), completedAt: isoMonthsAgo(5, 19), assigneeIds: ['worker-tunde'], sortOrder: 2, archived: false },
+      { id: 'task-m5-3', projectId: 'proj-solis', title: 'Executive stakeholder workshop', status: 'approved', deadline: isoMonthsAgo(5, 24), completedAt: isoMonthsAgo(5, 24), assigneeIds: ['preview-owner'], sortOrder: 3, archived: false },
+      // Month -4
+      { id: 'task-m4-1', projectId: 'proj-solis', title: 'Primary wordmark & geometric emblem', status: 'approved', deadline: isoMonthsAgo(4, 8), completedAt: isoMonthsAgo(4, 9), assigneeIds: ['worker-ada'], sortOrder: 4, archived: false },
+      { id: 'task-m4-2', projectId: 'proj-solis', title: 'Color tokens & high-contrast guidelines', status: 'done', deadline: isoMonthsAgo(4, 15), completedAt: isoMonthsAgo(4, 15), assigneeIds: ['worker-ada'], sortOrder: 5, archived: false },
+      { id: 'task-m4-3', projectId: 'proj-aura', title: 'Botanical packaging structural brief', status: 'approved', deadline: isoMonthsAgo(4, 21), completedAt: isoMonthsAgo(4, 22), assigneeIds: ['worker-tunde'], sortOrder: 1, archived: false },
+      { id: 'task-m4-4', projectId: 'proj-aura', title: 'Material & paper stock sourcing', status: 'done', deadline: isoMonthsAgo(4, 26), completedAt: isoMonthsAgo(4, 26), assigneeIds: ['worker-tunde'], sortOrder: 2, archived: false },
+      // Month -3
+      { id: 'task-m3-1', projectId: 'proj-solis', title: 'Series A investor pitch deck design', status: 'approved', deadline: isoMonthsAgo(3, 6), completedAt: isoMonthsAgo(3, 7), assigneeIds: ['worker-ada'], sortOrder: 6, archived: false },
+      { id: 'task-m3-2', projectId: 'proj-solis', title: 'Iconography & fleet livery templates', status: 'done', deadline: isoMonthsAgo(3, 14), completedAt: isoMonthsAgo(3, 15), assigneeIds: ['worker-tunde'], sortOrder: 7, archived: false },
+      { id: 'task-m3-3', projectId: 'proj-aura', title: 'Typography pairing & grid architecture', status: 'approved', deadline: isoMonthsAgo(3, 18), completedAt: isoMonthsAgo(3, 19), assigneeIds: ['worker-ada'], sortOrder: 3, archived: false },
+      { id: 'task-m3-4', projectId: 'proj-aura', title: '3D bottle silhouette renders', status: 'done', deadline: isoMonthsAgo(3, 25), completedAt: isoMonthsAgo(3, 25), assigneeIds: ['worker-ada'], sortOrder: 4, archived: false },
+      { id: 'task-m3-5', projectId: 'proj-kora', title: 'Kickoff strategy & brand positioning', status: 'approved', deadline: isoMonthsAgo(3, 27), completedAt: isoMonthsAgo(3, 27), assigneeIds: ['preview-owner'], sortOrder: 1, archived: false },
+      // Month -2
+      { id: 'task-m2-1', projectId: 'proj-solis', title: 'Final QA & unwatermarked master export', status: 'approved', deadline: isoMonthsAgo(2, 12), completedAt: isoMonthsAgo(2, 14), assigneeIds: ['worker-tunde'], sortOrder: 8, archived: false },
+      { id: 'task-m2-2', projectId: 'proj-aura', title: 'SKU label layout & regulatory copy', status: 'done', deadline: isoMonthsAgo(2, 16), completedAt: isoMonthsAgo(2, 17), assigneeIds: ['worker-ada'], sortOrder: 5, archived: false },
+      { id: 'task-m2-3', projectId: 'proj-aura', title: 'Foil stamping & emboss press proofs', status: 'approved', deadline: isoMonthsAgo(2, 22), completedAt: isoMonthsAgo(2, 22), assigneeIds: ['worker-tunde'], sortOrder: 6, archived: false },
+      { id: 'task-m2-4', projectId: 'proj-kora', title: 'Identity concept exploration round 1', status: 'done', deadline: isoMonthsAgo(2, 25), completedAt: isoMonthsAgo(2, 26), assigneeIds: ['worker-ada'], sortOrder: 2, archived: false },
+      // Month -1
+      { id: 'task-m1-1', projectId: 'proj-aura', title: 'Master brand book final compilation', status: 'approved', deadline: isoMonthsAgo(1, 5), completedAt: isoMonthsAgo(1, 6), assigneeIds: ['worker-ada'], sortOrder: 7, archived: false },
+      { id: 'task-m1-2', projectId: 'proj-aura', title: 'Client vault asset packaging & QA', status: 'approved', deadline: isoMonthsAgo(1, 12), completedAt: isoMonthsAgo(1, 13), assigneeIds: ['worker-tunde'], sortOrder: 8, archived: false },
+      { id: 'task-m1-3', projectId: 'proj-kora', title: 'Brand book typography & color specs', status: 'approved', deadline: isoMonthsAgo(1, 18), completedAt: isoMonthsAgo(1, 18), assigneeIds: ['worker-ada'], sortOrder: 3, archived: false },
+      { id: 'task-m1-4', projectId: 'proj-kora', title: 'Print vendor pre-press proof check', status: 'done', deadline: isoMonthsAgo(1, 22), completedAt: isoMonthsAgo(1, 23), assigneeIds: ['worker-tunde'], sortOrder: 4, archived: false },
+      { id: 'task-m1-5', projectId: 'proj-velo', title: 'Interactive landing page wireframes', status: 'approved', deadline: isoMonthsAgo(1, 24), completedAt: isoMonthsAgo(1, 25), assigneeIds: ['worker-ada'], sortOrder: 1, archived: false },
+      { id: 'task-m1-6', projectId: 'proj-velo', title: 'Design system component library', status: 'done', deadline: isoMonthsAgo(1, 27), completedAt: isoMonthsAgo(1, 27), assigneeIds: ['worker-ada'], sortOrder: 2, archived: false },
+      // Current month
+      { id: 'task-1', projectId: 'proj-kora', title: 'Packaging dieline final sign-off', status: 'in-progress', deadline: today, assigneeIds: ['worker-ada'], sortOrder: 5, archived: false },
+      { id: 'task-2', projectId: 'proj-kora', title: 'Retail display mockup suite', status: 'done', deadline: lastWeek, completedAt: lastWeek, assigneeIds: ['worker-ada'], sortOrder: 6, archived: false },
+      { id: 'task-3', projectId: 'proj-velo', title: 'Hero 3D product motion sequence', status: 'approved', deadline: lastWeek, completedAt: lastWeek, assigneeIds: ['worker-ada'], sortOrder: 3, archived: false },
+      { id: 'task-4', projectId: 'proj-velo', title: 'Web responsive QA & accessibility pass', status: 'done', deadline: lastWeek, completedAt: lastWeek, assigneeIds: ['worker-tunde'], sortOrder: 4, archived: false },
+      { id: 'task-5', projectId: 'proj-velo', title: 'Launch campaign social motion kit', status: 'in-progress', deadline: today, assigneeIds: ['worker-ada'], sortOrder: 5, archived: false },
+      { id: 'task-6', projectId: 'proj-luma', title: 'Visual direction moodboard curation', status: 'in-progress', deadline: nextWeek, assigneeIds: ['worker-tunde'], sortOrder: 1, archived: false },
+      { id: 'task-7', projectId: 'proj-luma', title: 'Hospitality monogram concepts', status: 'done', deadline: lastWeek, completedAt: lastWeek, assigneeIds: ['worker-ada'], sortOrder: 2, archived: false },
+      { id: 'task-8', projectId: 'proj-kora', title: 'Packaging foil color calibration', status: 'approved', deadline: lastWeek, completedAt: lastWeek, assigneeIds: ['worker-tunde'], sortOrder: 7, archived: false },
+    ],
+    invoices: [
+      { id: 'inv-1', invoiceNo: 'WSC-2026-104218', projectId: 'proj-kora', clientId: 'cli-kora', clientName: 'Kora Botanics', milestoneLabel: '50% Project Deposit', amount: 1200000, paidAmount: 1200000, balance: 0, currency: 'NGN', status: 'paid', dueDate: lastWeek, issuedAt: lastWeek, clientVisible: true },
+      { id: 'inv-2', invoiceNo: 'WSC-2026-104295', projectId: 'proj-velo', clientId: 'cli-velo', clientName: 'Velo Mobility', milestoneLabel: 'Milestone 2 — UI & Motion Build', amount: 1900000, paidAmount: 950000, balance: 950000, currency: 'NGN', status: 'partially_paid', dueDate: lastWeek, issuedAt: lastWeek, clientVisible: true },
+      { id: 'inv-3', invoiceNo: 'WSC-2026-104312', projectId: 'proj-luma', clientId: 'cli-luma', clientName: 'Luma Hospitality', milestoneLabel: 'Discovery & Identity Deposit', amount: 825000, paidAmount: 0, balance: 825000, currency: 'NGN', status: 'sent', dueDate: nextWeek, issuedAt: today, clientVisible: true },
+      { id: 'inv-4', invoiceNo: 'WSC-2026-104340', projectId: 'proj-kora', clientId: 'cli-kora', clientName: 'Kora Botanics', milestoneLabel: 'Final Balance on Delivery', amount: 1200000, paidAmount: 0, balance: 1200000, currency: 'NGN', status: 'draft', dueDate: inTwoWeeks, clientVisible: false },
+    ],
+    payments: [
+      { id: 'pay-1', invoiceId: 'inv-1', projectId: 'proj-kora', clientId: 'cli-kora', amount: 1200000, currency: 'NGN', method: 'bank_transfer', reference: 'MP-9928410', status: 'verified', verifiedAt: lastWeek, createdAt: lastWeek },
+      { id: 'pay-2', invoiceId: 'inv-2', projectId: 'proj-velo', clientId: 'cli-velo', amount: 950000, currency: 'NGN', method: 'bank_transfer', reference: 'MP-9930114', status: 'verified', verifiedAt: lastWeek, createdAt: lastWeek },
+      { id: 'pay-3', invoiceId: 'inv-2', projectId: 'proj-velo', clientId: 'cli-velo', amount: 450000, currency: 'NGN', method: 'bank_transfer', reference: 'MP-9941208', status: 'pending_verification', createdAt: today },
+    ],
+    expenses: [
+      { id: 'exp-1', projectId: 'proj-kora', item: 'Custom packaging print prototypes', vendor: 'Lagos Craft Press', amount: 185000, currency: 'NGN', date: lastWeek, method: 'bank_transfer', reference: 'EXP-412', status: 'recorded' },
+      { id: 'exp-2', projectId: 'proj-velo', item: 'Commercial font family license', vendor: 'Foundry Type Co.', amount: 140000, currency: 'NGN', date: today, method: 'card', reference: 'EXP-419', status: 'draft' },
+    ],
+    contracts: [
+      { id: 'con-1', projectId: 'proj-kora', title: 'Kora Botanics Brand & Packaging Agreement', status: 'signed', value: 2400000, currency: 'NGN', milestones: [{ label: 'Deposit', amount: 1200000 }, { label: 'Final Delivery', amount: 1200000 }], archived: false, clientVisible: true },
+      { id: 'con-2', projectId: 'proj-velo', title: 'Velo Launch Creative Retainer', status: 'accepted', value: 3800000, currency: 'NGN', milestones: [{ label: 'Kickoff', amount: 1900000 }, { label: 'Launch', amount: 1900000 }], archived: false, clientVisible: true },
+    ],
+    moodboards: [
+      { id: 'mb-1', projectId: 'proj-kora', title: 'Botanical Tactile Direction', description: 'Warm paper stocks, embossed typography and clean apothecary layouts.', status: 'active', clientVisible: true },
+    ],
+    moodboardItems: [],
+    services: starterServices,
+    categories: starterCategories,
+    packages: starterPackages,
+    standards: Object.values(workflowTemplates),
+  };
+}
 const emptyWorkspace=()=>({projects:[],clients:[],tasks:[],users:[],invoices:[],payments:[],expenses:[],services:[],categories:[],packages:[],contracts:[],moodboards:[],moodboardItems:[],standards:[],portfolio:[],reviews:[],previews:[],packageRequests:[],notifications:[]});
 const state={
-  route:location.hash.replace('#/','')||'public', authUser:null, profile:null, authReady:false,
-  connection:{ready:false,label:'Connecting…'}, profileLoadError:null, workspace:emptyWorkspace(),
-  settings:null, publicServices:[], previewRole:null, workspaceRole:sessionStorage.getItem('studiodeskWorkspaceRole')||null, profileMenu:false, moreMenu:false, modal:'', activeProjectId:null, activeProjectTab:'overview', noteDrafts:{}, toast:null, workspaceUnsub:null, profileUnsub:null,
-  signupMode:false, loginMessage:'', serviceFilter:'all', servicesTab:'services', packageDraft:null, showArchivedProjects:false, showArchivedClients:false, showArchivedTasks:false, showArchivedPackages:false, showArchivedContracts:false, tourStep:0, financePeriod:'month', theme:localStorage.getItem('studiodeskTheme')||'dark',
+  route:location.hash.replace('#/','')||(BYPASS_AUTH_FOR_UI_PREVIEW?'dashboard':'public'), authUser:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_AUTH_USER:null, profile:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_PROFILE:null, authReady:BYPASS_AUTH_FOR_UI_PREVIEW,
+  handoverProjectId:getHandoverParam(), handoverProjectData:null, handoverLoading:false,
+  driveUpload:{projectId:'',clientId:'',uploading:false,fileName:'',statusText:'',error:'',lastUrl:''},
+  connection:{ready:BYPASS_AUTH_FOR_UI_PREVIEW,label:BYPASS_AUTH_FOR_UI_PREVIEW?'UI Preview Mode':'Connecting…'}, profileLoadError:null, workspace:emptyWorkspace(),
+  settings:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_SETTINGS:null, publicServices:[], previewRole:null, workspaceRole:sessionStorage.getItem('studiodeskWorkspaceRole')||null, profileMenu:false, moreMenu:false, modal:'', activeProjectId:null, activeProjectTab:'overview', noteDrafts:{}, toast:null, workspaceUnsub:null, profileUnsub:null,
+  signupMode:false, loginMessage:'', loginEmail:'', serviceFilter:'all', servicesTab:'services', packageDraft:null, showArchivedProjects:false, showArchivedClients:false, showArchivedTasks:false, showArchivedPackages:false, showArchivedContracts:false, tourStep:0, financePeriod:'month', theme:localStorage.getItem('studiodeskTheme')||'dark',
 };
 const app=document.getElementById('app');
 const $=(s,r=document)=>r.querySelector(s); const $$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -256,7 +500,22 @@ async function enableNotifications(){if(!('Notification'in window))throw new Err
 function sendWorkReminder(){if(Notification.permission!=='granted'||localStorage.getItem('studiodeskNotifications')!=='on')return;const uid=state.authUser?.uid;const open=state.workspace.tasks.filter(t=>!t.archived&&!['completed','done'].includes(t.status)&&(!uid||!t.assigneeIds?.length||t.assigneeIds.includes(uid)));if(open.length)new Notification('StudioDesk — active work',{body:`${open.length} unfinished task${open.length===1?'':'s'} need attention.`,icon:'./assets/studiodesk-mark.png',tag:'studiodesk-active-work'});}
 function testNotification(){if(!('Notification'in window))throw new Error('Notifications are not supported on this browser.');if(Notification.permission!=='granted')throw new Error('Enable work reminders first, then test again.');new Notification('StudioDesk — test reminder',{body:'Notifications are working. Active work reminders can appear while StudioDesk is running.',icon:'./assets/studiodesk-mark.png',tag:'studiodesk-test-'+Date.now()});toast('Test notification sent.');}
 const toast=(message,tone='success')=>{state.toast={message,tone};render();setTimeout(()=>{state.toast=null;render();},3200);};
-const runAction=async(fn,button=null)=>{try{if(button)button.disabled=true;return await fn();}catch(err){console.error(err);toast(err?.message||'The action failed. Nothing was changed.','error');return null;}finally{if(button&&button.isConnected)button.disabled=false;}};
+const AUTH_ERROR_MESSAGES={
+  'auth/invalid-credential':'Incorrect email or password. Double-check your details, use "Forgot password?", or continue with Google if your account uses Google sign-in.',
+  'auth/wrong-password':'Incorrect password. Try again or use "Forgot password?".',
+  'auth/user-not-found':'No StudioDesk account was found for that email address.',
+  'auth/invalid-email':'Please enter a valid email address.',
+  'auth/email-already-in-use':'An account with that email already exists. Try signing in instead.',
+  'auth/weak-password':'Password is too weak. Use at least 8 characters.',
+  'auth/too-many-requests':'Too many failed sign-in attempts. Please wait a few minutes or reset your password.',
+  'auth/user-disabled':'This account has been disabled. Contact a StudioDesk administrator.',
+  'auth/popup-closed-by-user':'Google sign-in was cancelled before completing.',
+  'auth/popup-blocked':'Pop-up was blocked by your browser. Allow pop-ups for this site and try again.',
+  'auth/unauthorized-domain':'This domain is not authorized for Google sign-in in Firebase Authentication. Add this host to Firebase Console → Authentication → Settings → Authorized domains, or sign in with email and password.',
+  'auth/network-request-failed':'Could not reach Firebase Authentication. Check your internet connection and try again.',
+};
+const friendlyAuthError=err=>AUTH_ERROR_MESSAGES[err?.code]||err?.message||'Authentication failed. Please try again.';
+const runAction=async(fn,button=null)=>{try{if(button)button.disabled=true;return await fn();}catch(err){const isAuthErr=typeof err?.code==='string'&&err.code.startsWith('auth/');if(!isAuthErr)console.error(err);toast(isAuthErr?friendlyAuthError(err):(err?.message||'The action failed. Nothing was changed.'),'error');return null;}finally{if(button&&button.isConnected)button.disabled=false;}};
 const rolesOf=(profile=state.profile)=>{const roles=Array.isArray(profile?.roles)?profile.roles.filter(Boolean):[];if(roles.length)return [...new Set(roles)];const legacy=profile?.role;return legacy&&!['pending','rejected'].includes(legacy)?[legacy]:[];};
 const primaryRole=(profile=state.profile)=>{const roles=rolesOf(profile);const preferred=state.workspaceRole||profile?.defaultWorkspace;if(preferred&&roles.includes(preferred)&&(preferred!=='client'||roles.length===1))return preferred;const order=['owner','admin','project_manager','lead_designer','designer','worker','finance','client'];return order.find(r=>roles.includes(r))||profile?.requestedRole||'pending';};
 const actualRole=()=>primaryRole(); const effectiveRole=()=>state.previewRole||actualRole();
@@ -297,9 +556,9 @@ const moodItems=id=>state.workspace.moodboardItems.filter(i=>i.moodboardId===id&
 function logo(size='normal'){return `<img class="brand-mark ${size}" src="./assets/studiodesk-mark.png" alt="StudioDesk">`;}
 function icon(name){const map={home:'⌂',projects:'▣',tasks:'✓',clients:'◎',more:'•••',team:'♙',finance:'₦',services:'◇',packages:'▦',contracts:'▤',portfolio:'▱',settings:'⚙',mood:'▧',logout:'↗'};return `<span class="ui-icon">${map[name]||'•'}</span>`;}
 
-const NAV={owner:[['dashboard','Home','home'],['projects','Projects','projects'],['clients','Clients','clients'],['finance','Finance','finance']]};
+const NAV={owner:[['dashboard','Home','home'],['projects','Projects','projects'],['clients','Client Vaults','clients'],['finance','Finance','finance']]};
 function navFor(role){return role==='client'?[]:NAV.owner;}
-function routeTitle(){const labels={dashboard:'Overview',projects:'Projects',tasks:'Tasks',clients:'Clients',team:'Team',finance:'Finance',services:'Services & Pricing',packages:'Package Templates',contracts:'Contracts',portfolio:'Portfolio',settings:'Settings',reviews:'Reviews'};return labels[state.route]||'StudioDesk';}
+function routeTitle(){const labels={dashboard:'Overview',projects:'Projects',tasks:'Tasks',clients:'Client Vaults',team:'Team',finance:'Finance',services:'Services & Pricing',packages:'Package Templates',contracts:'Contracts',portfolio:'Portfolio',settings:'Settings',reviews:'Reviews'};return labels[state.route]||'StudioDesk';}
 function toastView(){return state.toast?`<div class="toast ${state.toast.tone}"><b>${state.toast.tone==='error'?'!':'✓'}</b>${esc(state.toast.message)}</div>`:'';}
 function rolePill(){const role=effectiveRole();return `<span class="role-pill">${state.previewRole?'Previewing ':''}${esc(role.replaceAll('_',' '))}</span>`;}
 function profileMenu(){if(!state.profileMenu)return'';const realRoles=rolesOf().filter(r=>r!=='client');const switcher=realRoles.length>1?`<div class="menu-section"><span>Switch workspace</span>${realRoles.map(r=>`<button class="${actualRole()===r?'menu-active':''}" data-workspace-role="${r}">${esc(r.replaceAll('_',' '))}${actualRole()===r?' ✓':''}</button>`).join('')}</div>`:'';const preview=isOwner()?`<div class="menu-section"><span>Preview experience</span><button data-preview-role="">Real workspace</button><button data-preview-role="worker">Worker preview</button><button data-preview-role="finance">Finance preview</button></div>`:'';return `<div class="profile-menu"><div class="profile-menu-head"><div class="avatar large">${state.profile?.profilePhotoUrl?`<img src="${esc(state.profile.profilePhotoUrl)}" alt="">`:esc((state.profile?.displayName||'W')[0])}</div><div><strong>${esc(state.profile?.displayName||'Studio user')}</strong><small>${esc(actualRole().replaceAll('_',' '))} · ${esc(state.profile?.email||'')}</small></div></div>${switcher}${preview}<button data-route="settings">${icon('settings')} Settings</button><button data-action="signout" class="danger-row">${icon('logout')} Sign out</button></div>`;}
@@ -310,14 +569,14 @@ function publicLanding(){return authView();}
 function publicServiceGrid(){const rows=state.publicServices.length?state.publicServices:(state.workspace.services||[]).filter(s=>s.published);if(!rows.length)return `<div class="empty-public"><h3>Service catalogue is being curated.</h3><p>Use the portal or contact Wiscode Studio for a custom quote.</p><button class="dark-button" data-action="show-login">Open portal</button></div>`;return `<div class="public-service-grid">${rows.map(s=>`<article><span class="service-category">${esc(categoryName(s.categoryId))}</span><h3>${esc(s.name)}</h3><p>${esc(s.description||'')}</p><strong>${priceLabel(s)}</strong><button data-action="request-service" data-service-id="${s.id}">Request service</button></article>`).join('')}</div>`;}
 
 function authView(){return `<div class="auth-stage"><div class="auth-card"><div class="auth-brand">${logo('large')}<div><span class="eyebrow">StudioDesk</span><h1>${state.signupMode?'Create account':'Welcome back'}</h1></div></div>${state.loginMessage?`<div class="info-box">${esc(state.loginMessage)}</div>`:''}${state.signupMode?signupForm():loginForm()}</div></div>`;}
-function loginForm(){return `<form id="login-form" class="stack-form"><label>Email<input type="email" name="email" required autocomplete="email"></label><label>Password<div class="password-field"><input type="password" name="password" required autocomplete="current-password"><button type="button" data-toggle-password aria-label="Show password">Show</button></div></label><button class="primary-button" type="submit">Sign in</button><button class="text-button" type="button" data-action="forgot-password">Forgot password?</button></form><div class="auth-divider"><span>or</span></div><button class="google-button" data-action="google-login"><b>G</b> Continue with Google</button><p class="auth-switch">New here? <button data-action="toggle-signup">Create an account</button></p>`;}
+function loginForm(){return `<form id="login-form" class="stack-form"><label>Email<input type="email" name="email" value="${esc(state.loginEmail||'')}" required autocomplete="email"></label><label>Password<div class="password-field"><input type="password" name="password" required autocomplete="current-password"><button type="button" data-toggle-password aria-label="Show password">Show</button></div></label><button class="primary-button" type="submit">Sign in</button><button class="text-button" type="button" data-action="forgot-password">Forgot password?</button></form><div class="auth-divider"><span>or</span></div><button class="google-button" data-action="google-login"><b>G</b> Continue with Google</button><p class="auth-switch">New here? <button data-action="toggle-signup">Create an account</button></p>`;}
 function signupForm(){return `<form id="signup-form" class="stack-form"><div class="form-grid two"><label>Full name<input name="name" required></label><label>Account type<select name="requestedRole"><option value="worker">Worker / Team member</option></select></label></div><label>Email<input type="email" name="email" required autocomplete="email"></label><label>Password<div class="password-field"><input type="password" name="password" minlength="8" required autocomplete="new-password"><button type="button" data-toggle-password aria-label="Show password">Show</button></div></label><label>Confirm password<div class="password-field"><input type="password" name="confirmPassword" minlength="8" required autocomplete="new-password"><button type="button" data-toggle-password aria-label="Show password">Show</button></div></label><label class="toggle-line"><input type="checkbox" name="acceptTerms" required> I accept the StudioDesk account terms.</label><button class="primary-button" type="submit">Create account</button></form><p class="small-copy">Worker accounts remain pending until an owner/admin approves and assigns a role.</p><p class="auth-switch">Already registered? <button data-action="toggle-signup">Sign in</button></p>`;}
 
 function workspaceChooserView(){const rs=rolesOf();return `<div class="workspace-choice-stage"><div class="workspace-choice-card">${logo('large')}<span class="eyebrow">One identity · multiple workspaces</span><h1>How are you entering StudioDesk?</h1><p>Your email stays the same. Choose the role you want to use for this session; you can switch later from your profile menu.</p><div class="workspace-choice-grid">${rs.map(r=>`<button data-workspace-role="${r}"><strong>${esc(roleLabel(r))}</strong><small>${r==='client'?'Projects, reviews, billing and deliveries':r==='finance'?'Invoices, payments, contracts and reconciliation':r==='owner'||r==='admin'?'Company-wide operations and permissions':'Projects, clients, tasks and creative production'}</small><span>Continue →</span></button>`).join('')}</div><button class="text-button danger" data-action="signout">Sign out</button></div></div>`;}
 function pendingView(){return shell(`<div class="center-state"><span class="status-chip amber">Pending approval</span><h2>Your account is waiting for approval.</h2><p>${esc(state.profile?.requestedRole==='worker'?'An owner/admin must approve your team account and assign your role before work becomes visible.':'Your portal access is being prepared. An administrator may need to connect you to your client record.')}</p><div class="button-row"><button class="glass-button" data-route="settings">Profile settings</button><button class="dark-button" data-action="signout">Sign out</button></div></div>`);}
 
 function dashboard(){const role=effectiveRole();if(['owner','admin'].includes(role))return ownerDashboard();if(role==='finance')return financeDashboard();if(role==='client')return clientDashboard();return workerDashboard();}
-function ownerDashboard(){const active=projects().filter(p=>!p.archived&&!['closed','completed'].includes(p.status)),open=state.workspace.tasks.filter(t=>!t.archived&&!['done','approved','completed'].includes(t.status)),today=new Date().toLocaleDateString('en-CA'),due=open.filter(t=>t.deadline&&t.deadline<=today),issued=state.workspace.invoices.filter(isReceivableInvoice),currencies=[...new Set(issued.map(i=>i.currency||'NGN'))],balances=currencies.map(c=>fmt(issued.filter(i=>(i.currency||'NGN')===c).reduce((sum,i)=>sum+Number(i.balance||0),0),c)).join(' · ')||fmt(0);return shell(`<div class="page-heading"><div><h2>${nowGreeting()}, ${esc(state.profile?.displayName||'Wisdom')}.</h2></div></div><div class="metrics">${metric('Active projects',active.length,'In progress')}${metric('Tasks due',due.length,'Due today or overdue')}${metric('Outstanding',balances,'Issued invoices')}</div><section class="panel"><div class="panel-head"><h3>Needs attention</h3></div>${actionQueue()}</section><section class="panel"><div class="panel-head"><h3>Active projects</h3><button data-route="projects">All projects</button></div>${projectGrid(active.slice(0,6))}</section>`);}
+function ownerDashboard(){const active=projects().filter(p=>!p.archived&&!['closed','completed'].includes(p.status)),open=state.workspace.tasks.filter(t=>!t.archived&&!['done','approved','completed'].includes(t.status)),today=new Date().toLocaleDateString('en-CA'),due=open.filter(t=>t.deadline&&t.deadline<=today),issued=state.workspace.invoices.filter(isReceivableInvoice),currencies=[...new Set(issued.map(i=>i.currency||'NGN'))],balances=currencies.map(c=>fmt(issued.filter(i=>(i.currency||'NGN')===c).reduce((sum,i)=>sum+Number(i.balance||0),0),c)).join(' · ')||fmt(0);return shell(`<div class="page-heading"><div><span class="eyebrow">COMMAND CENTER</span><h2>${nowGreeting()}, ${esc(state.profile?.displayName||'Wisdom')}.</h2></div></div><div class="metrics">${metric('Active projects',active.length,'In progress')}${metric('Tasks due',due.length,'Due today or overdue')}${metric('Outstanding',balances,'Issued invoices')}</div><section class="panel trends-panel"><div id="task-trends-chart-root"></div></section><section class="panel"><div class="panel-head"><h3>Needs attention</h3></div>${actionQueue()}</section><section class="panel"><div class="panel-head"><h3>Active projects</h3><button data-route="projects">All projects</button></div>${projectGrid(active.slice(0,6))}</section>`);}
 function metric(label,value,caption){return `<article class="metric-card"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(caption)}</small></article>`;}
 function actionQueue(){const today=new Date().toLocaleDateString('en-CA'),items=[...state.workspace.tasks.filter(t=>!t.archived&&!['done','approved','completed'].includes(t.status)&&t.deadline&&t.deadline<=today).map(t=>({title:t.title,sub:`Due ${dateLabel(t.deadline)}`,route:'tasks'})),...state.workspace.invoices.filter(i=>isReceivableInvoice(i)&&Number(i.balance)>0&&i.dueDate&&i.dueDate<today).map(i=>({title:i.invoiceNo||'Invoice',sub:`Overdue · ${fmt(i.balance,i.currency||'NGN')}`,route:'finance'})),...state.workspace.payments.filter(p=>p.status==='pending_verification').map(p=>({title:'Verify payment',sub:fmt(p.amount,p.currency||'NGN'),route:'finance'}))];return items.length?`<div class="attention-list">${items.slice(0,8).map(i=>`<button data-route="${i.route}"><div><strong>${esc(i.title)}</strong><small>${esc(i.sub)}</small></div><span>›</span></button>`).join('')}</div>`:'<div class="empty-state">Nothing urgent right now.</div>';}
 function financeDashboard(){const inv=state.workspace.invoices||[],payments=state.workspace.payments||[],contracts=state.workspace.contracts||[];const pending=payments.filter(p=>p.status==='pending_verification');const issued=inv.filter(isReceivableInvoice);const outstanding=issued.reduce((sum,i)=>sum+Number(i.balance||0),0);return shell(`<section class="command-hero finance-hero"><div><span class="eyebrow">Finance workspace</span><h2>${nowGreeting()}, ${esc(state.profile?.displayName||'Finance')}.</h2><p>Control invoices, payment verification, contract milestones and receivables without needing full design-production access.</p><div class="button-row"><button class="primary-button" data-route="finance">Open finance desk</button><button class="glass-button" data-route="contracts">Contracts</button></div></div><div class="health-card"><small>Payments to verify</small><strong>${pending.length}</strong><p>${fmt(outstanding)} currently outstanding on issued invoices.</p></div></section><div class="metrics">${metric('Issued invoices',issued.length,'Client-visible')}${metric('Draft invoices',inv.filter(i=>i.status==='draft').length,'Not yet sent')}${metric('Payments to verify',pending.length,'Needs confirmation')}${metric('Contracts',contracts.filter(c=>!c.archived).length,'Commercial context')}</div>`);}
@@ -327,7 +586,7 @@ function clientDashboard(){const my=projects(),invoices=clientInvoices();const p
 function projectsView(){return shell(`<div class="page-heading"><div><span class="eyebrow">Production</span><h2>${isWorkerRole(effectiveRole())&&!ownerWorkspace()?'My assigned projects':'Projects'}</h2><p>Your work, deadlines and payments.</p></div><div class="button-row">${ownerWorkspace()?`<button class="glass-button" data-action="toggle-archived-projects">${state.showArchivedProjects?'Hide archived':'Show archived'}</button>`:''}${canOperateProjects()?'<button class="primary-button" data-action="open-new-project">+ New project</button>':''}</div></div>${projectGrid(projects())}`);}
 function projectGrid(rows){if(rows.length)return `<div class="project-grid">${rows.map(projectCard).join('')}</div>`;const clientMode=effectiveRole()==='client';return `<div class="empty-state large"><h3>${clientMode?'No active projects yet.':'No projects yet.'}</h3><p>${clientMode?'Projects assigned to your client account will appear here with reviews, billing, agreements and deliveries.':'Start with the client and the work agreed.'}</p>${canOperateProjects()?'<button class="primary-button" data-action="open-new-project">Create project</button>':''}</div>`;}
 function projectCard(p){const ts=tasksFor(p.id),done=ts.filter(t=>['done','approved'].includes(t.status)).length,progress=ts.length?Math.round(done/ts.length*100):Number(p.progress||0);const assigned=(p.workerIds||[]).map(personName).slice(0,2);return `<article class="project-card ${p.archived?'archived-card':''}" data-open-project="${p.id}"><div class="project-top"><span class="status-chip ${p.archived?'muted':p.isTest?'amber':'mint'}">${p.isTest?'TEST · ':''}${esc((p.status||'active').replaceAll('_',' '))}</span><span>${dateLabel(p.deadline)}</span></div><h3>${esc(p.name||'Untitled')}</h3><p>${esc(p.clientName||'No client')} · ${esc(projectTypeLabel(p.type))}</p>${assigned.length?`<small class="assignment-line">Assigned: ${esc(assigned.join(', '))}${(p.workerIds||[]).length>2?' + more':''}</small>`:'<small class="assignment-line">Unassigned production</small>'}<div class="project-progress"><div><span>Progress</span><b>${progress}%</b></div><div class="progress"><span style="width:${progress}%"></span></div></div><div class="project-bottom"><small>${esc(commercialLabel(p.commercialRoute))}</small><strong>${fmt(projectValue(p),p.currency||'NGN')}</strong></div></article>`;}
-function projectDetail(p){const ts=tasksFor(p.id),contract=contractFor(p.id),invs=invoicesFor(p.id),boards=moodboardsFor(p.id),clientMode=effectiveRole()==='client';const received=invs.reduce((s,i)=>s+Number(i.paidAmount||0),0);const managerNames=(p.managementUserIds||[]).map(personName);const workerNames=(p.workerIds||[]).map(personName);return `<div class="modal-layer project-layer"><div class="project-detail"><div class="project-detail-head"><button class="modal-close">←</button><div><div class="project-head-badges"><span class="eyebrow">${esc(projectTypeLabel(p.type))}</span>${p.isTest&&ownerWorkspace()?'<span class="status-chip amber">TEST RECORD</span>':''}${p.archived?'<span class="status-chip muted">ARCHIVED</span>':''}</div><h2>${esc(p.name)}</h2><p>${esc(p.clientName||'No client')}</p>${clientMode?'':`<small>${managerNames.length?`Manager: ${esc(managerNames.join(', '))}`:'No project manager'} · ${workerNames.length?`Workers: ${esc(workerNames.join(', '))}`:'No workers assigned'}</small>`}</div><div class="project-head-actions">${canManageProject(p)?'<button class="glass-button" data-action="edit-project">Edit & assign</button>':''}${canManageProject(p)?`<button class="secondary-button" data-action="archive-project">${p.archived?'Restore':'Archive'}</button>`:''}${isMainOwner()&&disposableProject(p)?'<button class="danger-button" data-action="delete-project">Delete</button>':''}<button class="dark-button" data-action="close-project-detail">Close</button></div></div><nav class="project-tabs"><button class="${state.activeProjectTab==='overview'?'active':''}" data-project-tab="overview">Overview</button>${clientMode?'':`<button class="${state.activeProjectTab==='tasks'?'active':''}" data-project-tab="tasks">Tasks <span>${ts.length}</span></button>`}<button class="${state.activeProjectTab==='moodboard'?'active':''}" data-project-tab="moodboard">Creative <span>${boards.length}</span></button><button class="${state.activeProjectTab==='commercial'?'active':''}" data-project-tab="commercial">Money</button><button class="${state.activeProjectTab==='notes'?'active':''}" data-project-tab="notes">Notes</button></nav><div id="project-tab-body">${state.activeProjectTab==='tasks'?projectTasksTab(p):state.activeProjectTab==='moodboard'?projectMoodboardTab(p):state.activeProjectTab==='commercial'?projectCommercialTab(p):state.activeProjectTab==='notes'?projectNotesTab(p):projectOverviewTab(p,ts,contract,invs,received)}</div></div></div>`;}
+function projectDetail(p){const ts=tasksFor(p.id),contract=contractFor(p.id),invs=invoicesFor(p.id),boards=moodboardsFor(p.id),clientMode=effectiveRole()==='client';const received=invs.reduce((s,i)=>s+Number(i.paidAmount||0),0);const managerNames=(p.managementUserIds||[]).map(personName);const workerNames=(p.workerIds||[]).map(personName);return `<div class="modal-layer project-layer"><div class="project-detail"><div class="project-detail-head"><button class="modal-close">←</button><div><div class="project-head-badges"><span class="eyebrow">${esc(projectTypeLabel(p.type))}</span>${p.isTest&&ownerWorkspace()?'<span class="status-chip amber">TEST RECORD</span>':''}${p.archived?'<span class="status-chip muted">ARCHIVED</span>':''}</div><h2>${esc(p.name)}</h2><p>${esc(p.clientName||'No client')}</p>${clientMode?'':`<small>${managerNames.length?`Manager: ${esc(managerNames.join(', '))}`:'No project manager'} · ${workerNames.length?`Workers: ${esc(workerNames.join(', '))}`:'No workers assigned'}</small>`}</div><div class="project-head-actions">${!clientMode&&isCompletedProject(p)?`<button class="primary-button compact" data-generate-handover="${p.id}">Generate Handover Link</button>`:''}${canManageProject(p)?'<button class="glass-button" data-action="edit-project">Edit & assign</button>':''}${canManageProject(p)?`<button class="secondary-button" data-action="archive-project">${p.archived?'Restore':'Archive'}</button>`:''}${isMainOwner()&&disposableProject(p)?'<button class="danger-button" data-action="delete-project">Delete</button>':''}<button class="dark-button" data-action="close-project-detail">Close</button></div></div><nav class="project-tabs"><button class="${state.activeProjectTab==='overview'?'active':''}" data-project-tab="overview">Overview</button>${clientMode?'':`<button class="${state.activeProjectTab==='tasks'?'active':''}" data-project-tab="tasks">Tasks <span>${ts.length}</span></button>`}<button class="${state.activeProjectTab==='moodboard'?'active':''}" data-project-tab="moodboard">Creative <span>${boards.length}</span></button><button class="${state.activeProjectTab==='commercial'?'active':''}" data-project-tab="commercial">Money</button><button class="${state.activeProjectTab==='notes'?'active':''}" data-project-tab="notes">Notes</button></nav><div id="project-tab-body">${state.activeProjectTab==='tasks'?projectTasksTab(p):state.activeProjectTab==='moodboard'?projectMoodboardTab(p):state.activeProjectTab==='commercial'?projectCommercialTab(p):state.activeProjectTab==='notes'?projectNotesTab(p):projectOverviewTab(p,ts,contract,invs,received)}</div></div></div>`;}
 function projectOverviewTab(p,ts,contract,invs,received){const clientMode=effectiveRole()==='client',done=ts.filter(t=>['done','approved'].includes(t.status)).length,progress=clientMode?Number(p.progress||0):(ts.length?Math.round(done/ts.length*100):Number(p.progress||0));return `<div class="project-tab-content"><div class="project-summary-grid"><article><span>Progress</span><strong>${Math.max(0,Math.min(100,Math.round(progress)))}%</strong><small>${clientMode?esc(p.nextAction||'Project is in progress'):`${done}/${ts.length} tasks complete`}</small></article><article><span>Agreed value</span><strong>${fmt(projectValue(p),p.currency||'NGN')}</strong><small>${commercialLabel(p.commercialRoute)}</small></article><article><span>${clientMode?'Paid':'Received'}</span><strong>${fmt(received,p.currency||'NGN')}</strong><small>${invs.length} invoice(s)</small></article><article><span>Agreement</span><strong>${contract?esc(contract.status||'available'):'None'}</strong><small>${contract?esc(contract.title||'Project agreement'):'No agreement yet'}</small></article></div>${clientMode?`<div class="panel"><div class="panel-head"><div><span class="eyebrow">Current stage</span><h3>${esc(p.nextAction||'Work in progress')}</h3></div></div><p class="muted-copy">Internal tasks and staff notes stay inside the studio workspace. Reviews, billing, agreements and delivery items appear here when they are deliberately shared with you.</p></div>`:`<div class="panel"><div class="panel-head"><div><span class="eyebrow">Next actions</span><h3>Production</h3></div></div>${taskList(ts.slice(0,8),false)}${canManageProject(p)?'<button class="secondary-button" data-action="add-task">+ Add task</button>':''}</div>`}</div>`;}
 function projectNotesTab(p){return `<div class="project-tab-content"><h3>Notes</h3><form id="project-notes-form" class="stack-form" data-project-id="${p.id}"><label>Feedback, revisions and decisions<textarea name="internalNotes" rows="10" ${canManageProject(p)?'':'readonly'}>${esc(state.noteDrafts[p.id]??p.internalNotes??'')}</textarea></label>${canManageProject(p)?'<button type="submit" class="primary-button">Save notes</button>':''}</form></div>`;}
 function projectTasksTab(p){return `<div class="project-tab-content"><div class="panel-head"><div><span class="eyebrow">Production</span><h3>Tasks</h3></div>${canManageProject(p)?'<button class="primary-button compact" data-action="add-task">+ Task</button>':''}</div>${taskList(tasksFor(p.id),effectiveRole()==='worker')}</div>`;}
@@ -344,7 +603,62 @@ function clientsView(){
   const all=state.workspace.clients||[];
   const manageableArchived=all.filter(c=>c.archived&&canEditClient(c)).length;
   const rows=all.filter(c=>!c.archived||(state.showArchivedClients&&canEditClient(c)));
-  return shell(`<div class="page-heading"><div><span class="eyebrow">Relationships</span><h2>Clients</h2><p>Contacts, projects and billing in one place.</p></div><div class="button-row">${manageableArchived?`<button class="glass-button" data-action="toggle-archived-clients">${state.showArchivedClients?'Hide':'Show'} archived (${manageableArchived})</button>`:''}${canOperateProjects()?'<button class="primary-button" data-action="add-client">+ Add client</button>':''}</div></div>${rows.length?`<div class="client-grid">${rows.map(c=>`<article class="client-card clickable-card ${c.archived?'archived-card':''}" data-open-client="${c.id}"><div class="avatar">${esc((c.name||'C')[0])}</div><div><div class="role-badges">${c.isTest?'<span class="status-chip amber">TEST</span>':''}${c.archived?'<span class="status-chip muted">ARCHIVED</span>':''}</div><h3>${esc(c.name||'Client')}</h3><p>${esc(c.email||'No email')}</p><small>${state.workspace.projects.filter(p=>p.clientId===c.id&&!p.archived).length} project(s)</small></div><span class="card-arrow">›</span></article>`).join('')}</div>`:'<div class="empty-state large">No clients yet.</div>'}`);
+  const completedProjects=(state.workspace.projects||[]).filter(p=>!p.archived&&isCompletedProject(p));
+  return shell(`
+    <div class="page-heading">
+      <div>
+        <span class="eyebrow">CLIENT VAULTS & HANDOVER</span>
+        <h2>Client Vaults</h2>
+        <p>Manage client relationships and deliver final unwatermarked master assets via dedicated Client Handover Portals.</p>
+      </div>
+      <div class="button-row">
+        ${manageableArchived?`<button class="glass-button" data-action="toggle-archived-clients">${state.showArchivedClients?'Hide':'Show'} archived (${manageableArchived})</button>`:''}
+        ${canOperateProjects()?'<button class="primary-button" data-action="add-client">+ Add client</button>':''}
+      </div>
+    </div>
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">FINAL ASSET DELIVERY</span>
+          <h3>COMPLETED PROJECTS · HANDOVER LINKS</h3>
+        </div>
+        <span class="count-badge">${completedProjects.length} READY</span>
+      </div>
+      ${completedProjects.length?`
+        <div class="vault-completed-grid">
+          ${completedProjects.map(p=>`
+            <article class="vault-completed-card">
+              <div class="vault-project-info">
+                <div class="vault-project-meta">
+                  <span class="status-ready">COMPLETED</span>
+                  <span>·</span>
+                  <span>${esc(p.clientName||'Client')}</span>
+                  <span>·</span>
+                  <span>${esc(p.assetFormat||'UNWATERMARKED MASTERS')}</span>
+                </div>
+                <h4 class="vault-project-title">${esc(p.name||'Untitled Project')}</h4>
+                <p class="vault-project-sub">${p.finalAssetsUrl?'Direct cloud master link attached':'Add a Google Drive or Firebase Storage final asset URL'}</p>
+              </div>
+              <div class="vault-completed-actions">
+                <button class="secondary-button" data-preview-handover="${p.id}">Preview Portal</button>
+                <button class="primary-button" data-generate-handover="${p.id}">Generate Handover Link</button>
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      `:'<div class="empty-state">Mark a project as Completed to generate a private Client Handover Link.</div>'}
+    </section>
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">RELATIONSHIPS</span>
+          <h3>CLIENT DIRECTORY</h3>
+        </div>
+        <span class="count-badge">${rows.length} ACCOUNTS</span>
+      </div>
+      ${rows.length?`<div class="client-grid">${rows.map(c=>`<article class="client-card clickable-card ${c.archived?'archived-card':''}" data-open-client="${c.id}"><div class="avatar">${esc((c.name||'C')[0])}</div><div><div class="role-badges">${c.isTest?'<span class="status-chip amber">TEST</span>':''}${c.archived?'<span class="status-chip muted">ARCHIVED</span>':''}</div><h3>${esc(c.name||'Client')}</h3><p>${esc(c.email||'No email')}</p><small>${state.workspace.projects.filter(p=>p.clientId===c.id&&!p.archived).length} project(s)</small></div><span class="card-arrow">›</span></article>`).join('')}</div>`:'<div class="empty-state large">No clients yet.</div>'}
+    </section>
+  `);
 }
 function teamView(){const pending=state.workspace.users.filter(u=>u.status==='pending'),directory=state.workspace.users.filter(u=>u.status!=='pending');return shell(`<div class="page-heading"><div><span class="eyebrow">People & permissions</span><h2>Accounts & Team</h2><p>Approval activates an identity. Roles can be added, removed or promoted later; suspended accounts remain visible so they can be reactivated without Firebase Console.</p></div>${ownerWorkspace()?'<button class="primary-button" data-action="invite-worker">+ Invite person</button>':''}</div>${ownerWorkspace()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Approval queue</span><h3>Pending accounts</h3></div><span class="count-badge">${pending.length}</span></div>${pending.length?`<div class="approval-list">${pending.map(pendingUserCard).join('')}</div>`:'<div class="empty-state">No accounts waiting for approval.</div>'}</section>`:''}<section class="panel"><div class="panel-head"><div><span class="eyebrow">Directory</span><h3>Accounts</h3></div></div><div class="worker-grid">${directory.map(accountCard).join('')||'<div class="empty-state">No approved/inactive accounts yet.</div>'}</div></section>`);}
 function roleCheckboxes(u,prefix='role'){const current=rolesOf(u);const ownerLock=current.includes('owner')?`<label class="locked-role"><input type="checkbox" checked disabled><input type="hidden" name="${prefix}" value="owner"><span>Owner · protected</span></label>`:'';return `<div class="role-check-grid">${ownerLock}${ROLE_OPTIONS.map(([r,l])=>`<label><input type="checkbox" data-role-box="${u.id}" name="${prefix}" value="${r}" ${current.includes(r)||(u.status==='pending'&&((u.requestedRole==='client'&&r==='client')||(u.requestedRole==='worker'&&r==='designer')))?'checked':''}> <span>${l}</span></label>`).join('')}</div>`;}
@@ -364,7 +678,7 @@ function financeView(){
   const verified=payments.filter(p=>p.status==='verified').reduce((s,p)=>s+Number(p.amount||0),0);
   const outstanding=issued.reduce((s,i)=>s+Number(i.balance||0),0);
   const recordedExpenses=expenses.filter(x=>x.status==='recorded').reduce((s,x)=>s+Number(x.amount||0),0);
-  return shell(`<div class="page-heading"><div><span class="eyebrow">Commercial control</span><h2>Finance</h2><p>One financial source of truth: agreed project value, issued receivables, verified payments and recorded expenses. Drafts stay private and editable.</p></div><div class="button-row"><select data-finance-period><option value="month" ${state.financePeriod==='month'?'selected':''}>This month</option><option value="quarter" ${state.financePeriod==='quarter'?'selected':''}>This quarter</option><option value="year" ${state.financePeriod==='year'?'selected':''}>This year</option><option value="all" ${state.financePeriod==='all'?'selected':''}>All time</option></select><button class="glass-button" data-action="finance-report">Report / PDF</button><button class="glass-button" data-action="finance-csv">Export CSV</button>${canDraftCommercial()?'<button class="primary-button liquid-action" data-action="new-invoice">+ Draft invoice</button>':''}${canVerifyPayments()?'<button class="secondary-button" data-action="new-expense">+ Expense</button>':''}</div></div><div class="metrics">${metric('Contracted / agreed',fmt(contracted),'Project value')}${metric('Issued invoices',fmt(invoiced),'Receivable source')}${metric('Outstanding',fmt(outstanding),'Issued balances')}${metric('Recorded expenses',fmt(recordedExpenses),'Voids excluded')}</div>${canVerifyPayments()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Verification queue</span><h3>Payments waiting for confirmation</h3></div><span class="count-badge">${pending.length}</span></div>${pending.length?`<div class="payment-list">${pending.map(paymentCard).join('')}</div>`:'<div class="empty-state">No payments waiting for verification.</div>'}</section>`:''}<section class="panel"><div class="panel-head"><div><span class="eyebrow">Invoices</span><h3>Drafts & receivables</h3></div><span class="count-badge">${drafts.length} draft</span></div>${invoiceList(inv)}</section>${canVerifyPayments()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Studio spending</span><h3>Expenses</h3><p>Draft expenses can be corrected. Recorded expenses remain history and are voided rather than silently erased.</p></div><button data-action="new-expense">+ Expense</button></div>${expenseList(expenses)}</section>`:''}<div class="metrics secondary-metrics">${metric('Verified received',fmt(verified),'Confirmed funds')}${metric('Payments pending',pending.length,'Awaiting verification')}${metric('Private invoice drafts',drafts.length,'Not receivable')}${metric('Net after recorded expenses',fmt(verified-recordedExpenses),'Operational view')}</div>`);
+  return shell(`<div class="page-heading"><div><span class="eyebrow">Commercial control</span><h2>Finance</h2><p>One financial source of truth: agreed project value, issued receivables, verified payments and recorded expenses. Drafts stay private and editable.</p></div><div class="button-row"><select data-finance-period><option value="month" ${state.financePeriod==='month'?'selected':''}>This month</option><option value="quarter" ${state.financePeriod==='quarter'?'selected':''}>This quarter</option><option value="year" ${state.financePeriod==='year'?'selected':''}>This year</option><option value="all" ${state.financePeriod==='all'?'selected':''}>All time</option></select><button class="secondary-button" data-route="contracts">Contracts</button><button class="glass-button" data-action="finance-report">Report / PDF</button><button class="glass-button" data-action="finance-csv">Export CSV</button>${canDraftCommercial()?'<button class="primary-button liquid-action" data-action="new-invoice">+ Draft invoice</button>':''}${canVerifyPayments()?'<button class="secondary-button" data-action="new-expense">+ Expense</button>':''}</div></div><div class="metrics">${metric('Contracted / agreed',fmt(contracted),'Project value')}${metric('Issued invoices',fmt(invoiced),'Receivable source')}${metric('Outstanding',fmt(outstanding),'Issued balances')}${metric('Recorded expenses',fmt(recordedExpenses),'Voids excluded')}</div>${canVerifyPayments()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Verification queue</span><h3>Payments waiting for confirmation</h3></div><span class="count-badge">${pending.length}</span></div>${pending.length?`<div class="payment-list">${pending.map(paymentCard).join('')}</div>`:'<div class="empty-state">No payments waiting for verification.</div>'}</section>`:''}<section class="panel"><div class="panel-head"><div><span class="eyebrow">Invoices</span><h3>Drafts & receivables</h3></div><span class="count-badge">${drafts.length} draft</span></div>${invoiceList(inv)}</section>${canVerifyPayments()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Studio spending</span><h3>Expenses</h3><p>Draft expenses can be corrected. Recorded expenses remain history and are voided rather than silently erased.</p></div><button data-action="new-expense">+ Expense</button></div>${expenseList(expenses)}</section>`:''}<div class="metrics secondary-metrics">${metric('Verified received',fmt(verified),'Confirmed funds')}${metric('Payments pending',pending.length,'Awaiting verification')}${metric('Private invoice drafts',drafts.length,'Not receivable')}${metric('Net after recorded expenses',fmt(verified-recordedExpenses),'Operational view')}</div>`);
 }
 function paymentCard(p){const inv=state.workspace.invoices.find(i=>i.id===p.invoiceId);return `<article class="payment-card"><div><strong>${fmt(p.amount,p.currency||'NGN')}</strong><small>${esc(p.method||'bank transfer')} · ${esc(p.reference||'No reference')}</small></div><div><span>${inv?esc(inv.invoiceNo):'Project payment'}</span><small>${dateLabel(p.createdAt)}</small></div>${canVerifyPayments()?`<button class="primary-button compact" data-verify-payment="${p.id}">Verify payment</button>`:'<span class="status-chip amber">Awaiting finance</span>'}</article>`;}
 function invoiceList(rows){return rows.length?`<div class="invoice-table"><div class="invoice-head"><span>Invoice</span><span>Client</span><span>Total</span><span>Balance</span><span>Status</span><span>Actions</span></div>${rows.map(i=>{const p=projectById(i.projectId),draft=i.status==='draft',receivable=isReceivableInvoice(i),canDraft=canDraftProjectCommercial(p),finalizer=canFinalizeCommercial(),paid=Number(i.paidAmount||0)>0||['paid','partially_paid'].includes(i.status),pending=state.workspace.payments.some(x=>x.invoiceId===i.id&&x.status==='pending_verification');let actions='';if(draft)actions=`<div class="invoice-actions">${canDraft?`<button data-edit-invoice="${i.id}">Edit</button>`:''}${finalizer?`<button data-issue-invoice="${i.id}">Issue</button><button class="danger" data-delete-draft-invoice="${i.id}">Delete draft</button>`:''}</div>`;else if(['void','superseded','cancelled'].includes(i.status))actions='<span class="history-label">Historical</span>';else{const commercial=finalizer&&!paid?`<button data-revise-invoice="${i.id}">Revise</button><button class="danger" data-void-invoice="${i.id}">Void</button>`:'';const docs=`<button data-print-invoice="${i.id}">PDF</button><button data-share-invoice="${i.id}">Share</button>${paid?`<button data-receipt-invoice="${i.id}">Receipt</button>`:''}`;const payment=i.status==='paid'?'<span class="history-label">Paid in full</span>':pending?'<span class="history-label">Payment awaiting verification</span>':`<button data-submit-payment="${i.id}">Record payment</button>`;actions=`<div class="invoice-actions">${commercial}${payment}${docs}</div>`;}return `<div class="invoice-row"><span data-label="Invoice"><strong>${esc(i.invoiceNo||'Invoice')}</strong><small>${draft?(i.revisesInvoiceId?'Revision draft · not sent':'Draft · not sent'):dateLabel(i.issuedAt||i.createdAt)}</small></span><span data-label="Client">${esc(i.clientName||'Client')}</span><span data-label="Total">${fmt(i.amount,i.currency||'NGN')}</span><span data-label="Balance">${fmt(receivable?i.balance:0,i.currency||'NGN')}</span><span data-label="Status" class="status-chip ${i.status==='paid'?'mint':draft?'muted':['void','superseded'].includes(i.status)?'muted':'amber'}">${esc((i.status||'draft').replaceAll('_',' '))}</span><span data-label="Actions">${actions}</span></div>`;}).join('')}</div>`:'<div class="empty-state">No invoices yet.</div>';}
@@ -383,7 +697,7 @@ function contractsView(){
   const archivedCount=all.filter(c=>c.archived).length;
   const rows=all.filter(c=>state.showArchivedContracts||!c.archived);
   const canCreate=canFinalizeCommercial()||projects().some(canManageProject);
-  return shell(`<div class="page-heading"><div><span class="eyebrow">Agreements</span><h2>Contracts</h2><p>Drafts are editable. Sent, accepted and signed agreements become historical records: archive/void them or create a new draft instead of silently rewriting history.</p></div><div class="button-row">${archivedCount?`<button class="glass-button" data-action="toggle-archived-contracts">${state.showArchivedContracts?'Hide':'Show'} archived (${archivedCount})</button>`:''}${canCreate?'<button class="primary-button liquid-action" data-action="global-contract">+ Contract</button>':''}</div></div>${rows.length?`<div class="contract-grid">${rows.map(c=>{const p=projectById(c.projectId),draft=c.status==='draft',draftAccess=canDraftProjectCommercial(p),finalizer=canFinalizeCommercial();let controls='';if(c.archived&&(draftAccess||finalizer))controls=`<div class="card-actions"><button data-archive-contract="${c.id}">Restore</button></div>`;else if(draft&&draftAccess)controls=`<div class="card-actions"><button data-edit-contract-global="${c.id}">Edit draft</button><button data-archive-contract="${c.id}">Archive</button><button class="danger" data-delete-contract="${c.id}">Delete draft</button></div>`;else if(!draft&&finalizer&&c.status!=='void')controls=`<div class="card-actions"><button data-archive-contract="${c.id}">Archive</button><button class="danger" data-void-contract="${c.id}">Void</button></div>`;return `<article class="${c.archived?'archived-card':''}"><div class="role-badges">${c.archived?'<span class="status-chip muted">Archived</span>':''}<span class="status-chip ${['accepted','signed'].includes(c.status)?'mint':draft?'muted':c.status==='void'?'muted':'amber'}">${esc(c.status||'draft')}</span></div><h3>${esc(c.title||'Project agreement')}</h3><p>${esc(p?.name||'Unlinked')}</p><strong>${fmt(c.value,c.currency||'NGN')}</strong><small>${c.milestones?.length||0} milestone(s)</small>${c.documentUrl?`<a href="${esc(c.documentUrl)}" target="_blank" rel="noopener">Open attached document</a>`:''}<div class="card-actions"><button data-print-contract="${c.id}">PDF</button><button data-share-contract="${c.id}">Share</button></div>${controls}</article>`;}).join('')}</div>`:'<div class="empty-state large">No contracts yet.</div>'}`);
+  return shell(`<div class="page-heading"><div><span class="eyebrow">Agreements</span><h2>Contracts</h2><p>Drafts are editable. Sent, accepted and signed agreements become historical records: archive/void them or create a new draft instead of silently rewriting history.</p></div><div class="button-row"><button class="secondary-button" data-route="finance">← Finance</button>${archivedCount?`<button class="glass-button" data-action="toggle-archived-contracts">${state.showArchivedContracts?'Hide':'Show'} archived (${archivedCount})</button>`:''}${canCreate?'<button class="primary-button liquid-action" data-action="global-contract">+ Contract</button>':''}</div></div>${rows.length?`<div class="contract-grid">${rows.map(c=>{const p=projectById(c.projectId),draft=c.status==='draft',draftAccess=canDraftProjectCommercial(p),finalizer=canFinalizeCommercial();let controls='';if(c.archived&&(draftAccess||finalizer))controls=`<div class="card-actions"><button data-archive-contract="${c.id}">Restore</button></div>`;else if(draft&&draftAccess)controls=`<div class="card-actions"><button data-edit-contract-global="${c.id}">Edit draft</button><button data-archive-contract="${c.id}">Archive</button><button class="danger" data-delete-contract="${c.id}">Delete draft</button></div>`;else if(!draft&&finalizer&&c.status!=='void')controls=`<div class="card-actions"><button data-archive-contract="${c.id}">Archive</button><button class="danger" data-void-contract="${c.id}">Void</button></div>`;return `<article class="${c.archived?'archived-card':''}"><div class="role-badges">${c.archived?'<span class="status-chip muted">Archived</span>':''}<span class="status-chip ${['accepted','signed'].includes(c.status)?'mint':draft?'muted':c.status==='void'?'muted':'amber'}">${esc(c.status||'draft')}</span></div><h3>${esc(c.title||'Project agreement')}</h3><p>${esc(p?.name||'Unlinked')}</p><strong>${fmt(c.value,c.currency||'NGN')}</strong><small>${c.milestones?.length||0} milestone(s)</small>${c.documentUrl?`<a href="${esc(c.documentUrl)}" target="_blank" rel="noopener">Open attached document</a>`:''}<div class="card-actions"><button data-print-contract="${c.id}">PDF</button><button data-share-contract="${c.id}">Share</button></div>${controls}</article>`;}).join('')}</div>`:'<div class="empty-state large">No contracts yet.</div>'}`);
 }
 function portfolioView(){const rows=state.workspace.portfolio;return shell(`<div class="page-heading"><div><span class="eyebrow">Work history</span><h2>${effectiveRole()==='worker'?'My Portfolio':'Past Work'}</h2><p>Closed projects can feed a private portfolio for the company and the workers who contributed.</p></div></div>${rows.length?`<div class="portfolio-grid">${rows.map(x=>`<article><div class="portfolio-image">${x.coverUrl?`<img src="${esc(x.coverUrl)}" alt="">`:logo('mini')}</div><h3>${esc(x.title||'Past project')}</h3><p>${esc(x.clientName||'')}</p><small>${esc(x.visibility||'private')}</small></article>`).join('')}</div>`:'<div class="empty-state large">Completed work will appear here when intentionally added to portfolio history.</div>'}`);}
 function reviewsView(){const allowed=new Set(projects().map(p=>p.id));const visible=state.workspace.previews.filter(v=>(effectiveRole()!=='client'||allowed.has(v.projectId))&&(effectiveRole()!=='client'||v.clientVisible===true));return shell(`<div class="page-heading"><div><span class="eyebrow">Approvals</span><h2>Reviews</h2><p>Only previews deliberately released to your account appear here.</p></div></div><div class="preview-grid">${visible.length?visible.map(v=>`<article><div class="protected-preview large">${v.imageUrl?`<img src="${esc(v.imageUrl)}" alt="Preview">`:logo('mini')}<span>PROTECTED PREVIEW · NOT FINAL</span></div><h3>${esc(v.title||'Preview')}</h3></article>`).join(''):'<div class="empty-state">No previews waiting.</div>'}</div>`);}
@@ -391,19 +705,295 @@ function settingsView(){const testProjects=state.workspace.projects.filter(p=>p.
 function routeAllowed(route){if(['portfolio','reviews','packages'].includes(route))return false;const role=effectiveRole();if(['owner','admin'].includes(role))return true;const allowed={finance:['dashboard','finance','contracts','clients','projects','settings'],client:['dashboard','projects','reviews','finance','contracts','settings'],worker:['dashboard','projects','tasks','clients','finance','contracts','portfolio','settings'],designer:['dashboard','projects','tasks','clients','finance','contracts','portfolio','settings'],lead_designer:['dashboard','projects','tasks','clients','finance','contracts','portfolio','settings'],project_manager:['dashboard','projects','tasks','clients','finance','contracts','portfolio','settings']};return (allowed[role]||allowed.worker).includes(route);}
 function accessDeniedView(){return shell(`<div class="center-state access-denied"><span class="status-chip amber">Restricted workspace</span><h2>This area is not part of your current role.</h2><p>Switch workspace if your account has another role, or ask an administrator to grant the access you need.</p><button class="secondary-button" data-route="dashboard">Back to home</button></div>`);}
 
-function renderRoute(){if(!state.authReady)return loading();if(!state.authUser||state.authUser.isAnonymous){if(state.route==='login')return authView();return publicLanding();}if(!state.profile){if(state.profileLoadError)return shell(`<div class="center-state"><span class="eyebrow">Connection problem</span><h2>StudioDesk database is unavailable.</h2><p>Your login is still recognized, but StudioDesk could not reach Firestore to load your profile. Nothing has been deleted. Check your connection and retry.</p><button data-action="reload-app" class="primary-button">Retry connection</button><button data-action="signout" class="text-button">Sign out</button></div>`);return shell(`<div class="center-state"><h2>Profile not found</h2><p>This login exists in Firebase Authentication but has no StudioDesk user profile yet.</p><button data-action="create-self-profile" class="primary-button">Create pending profile</button><button data-action="signout" class="text-button">Sign out</button></div>`);}if(state.profile.status!=='active'&&!hasActualRole('owner'))return pendingView();if(actualRole()==='client')return shell(`<div class="center-state"><h2>Client access is paused</h2><p>Please contact Wiscode Studio by email or WhatsApp.</p><button data-action="signout" class="secondary-button">Sign out</button></div>`);if(!routeAllowed(state.route))return accessDeniedView();switch(state.route){case'dashboard':return dashboard();case'projects':return projectsView();case'tasks':return tasksView();case'clients':return clientsView();case'team':return teamView();case'finance':return effectiveRole()==='client'?clientBillingView():financeView();case'services':return servicesView();case'packages':return packagesView();case'contracts':return contractsView();case'portfolio':return portfolioView();case'reviews':return reviewsView();case'settings':return settingsView();default:return dashboard();}}
+function clientHandoverPortal(projectId){
+  document.documentElement.dataset.theme='dark';
+  const p=projectById(projectId)||state.handoverProjectData;
+  if(state.handoverLoading&&!p){
+    return `<div class="handover-portal"><div class="handover-shell"><article class="handover-card"><div class="handover-logo-frame"><img src="./assets/studiodesk-mark.png" alt="Wiscode Studio" /></div><span class="handover-kicker">WISCODE STUDIO · CLIENT VAULT</span><h1 class="handover-project-title">Unlocking Final Assets</h1><p class="handover-thankyou">Preparing your private handover delivery package…</p><div class="loader"><span></span></div></article></div></div>`;
+  }
+  if(!p){
+    return `<div class="handover-portal"><div class="handover-shell"><article class="handover-card"><div class="handover-logo-frame"><img src="./assets/studiodesk-mark.png" alt="Wiscode Studio" /></div><span class="handover-kicker">WISCODE STUDIO · CLIENT VAULT</span><h1 class="handover-project-title">Handover Vault Unavailable</h1><p class="handover-thankyou">This handover link could not be matched to an active delivery record. Please contact Wiscode Studio if you need a fresh delivery link.</p>${BYPASS_AUTH_FOR_UI_PREVIEW?'<button class="handover-return-btn" data-action="exit-handover">← Return to StudioDesk</button>':''}</article></div></div>`;
+  }
+  const clientName=p.clientName||'Valued Client';
+  const thankYou=p.handoverMessage||`Thank you, ${clientName}, for collaborating with Wiscode Studio. Every unwatermarked final master file for your project has cleared quality assurance and is ready for immediate download.`;
+  const downloadHref=String(p.finalAssetsUrl||'').trim();
+  const storageLabel=downloadHref.includes('firebasestorage')?'FIREBASE STORAGE DIRECT':'GOOGLE DRIVE MASTER VAULT';
+  return `
+    <div class="handover-portal">
+      <div class="handover-shell">
+        <article class="handover-card">
+          <div class="handover-logo-frame">
+            <img src="./assets/studiodesk-mark.png" alt="Wiscode Studio" />
+          </div>
+          <span class="handover-kicker">WISCODE STUDIO · FINAL ASSET HANDOVER</span>
+          <h1 class="handover-project-title">${esc(p.name||'Final Project Delivery')}</h1>
+          <p class="handover-thankyou"><strong>Thank you, ${esc(clientName)}.</strong> ${esc(thankYou)}</p>
+          <div class="handover-specs">
+            <span>CLIENT: ${esc(clientName)}</span>
+            <span aria-hidden="true">·</span>
+            <span>${esc(p.assetFormat||'UNWATERMARKED MASTER FILES')}</span>
+            <span aria-hidden="true">·</span>
+            <span class="spec-accent">${storageLabel}</span>
+          </div>
+          ${downloadHref
+            ? `<a class="handover-download-btn" href="${esc(downloadHref)}" target="_blank" rel="noopener noreferrer">Download Final Assets <span aria-hidden="true">↗</span></a>`
+            : `<button class="handover-download-btn" type="button" disabled>Final Asset Link Pending</button>`}
+          <p class="handover-footnote">Direct link to unwatermarked final production masters · Released by ${esc(state.settings?.brandName||'Wiscode Studio')}</p>
+        </article>
+        <footer class="handover-footer">
+          <span>${esc(state.settings?.registeredCompanyName||'Wiscode Innovations Limited')}</span>
+          ${BYPASS_AUTH_FOR_UI_PREVIEW?'<button class="handover-return-btn" type="button" data-action="exit-handover">← Return to StudioDesk</button>':''}
+        </footer>
+      </div>
+      ${toastView()}
+    </div>
+  `;
+}
+
+function fileToBase64(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>{
+      const raw=String(reader.result||'');
+      const commaIndex=raw.indexOf(',');
+      resolve(commaIndex>=0?raw.slice(commaIndex+1):raw);
+    };
+    reader.onerror=()=>reject(new Error('Could not read the selected file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatFileSize(bytes){
+  const n=Number(bytes||0);
+  if(!n)return'';
+  if(n<1024)return`${n} B`;
+  if(n<1024*1024)return`${(n/1024).toFixed(1)} KB`;
+  return`${(n/(1024*1024)).toFixed(2)} MB`;
+}
+
+function refreshActiveVaultModal(modalType,projectId,clientId=''){
+  if(modalType==='client-vault'&&clientId){
+    const c=clientById(clientId);
+    if(c){openModal(clientDetail(c,projectId));return;}
+  }
+  const p=projectById(projectId);
+  if(p)openModal(handoverLinkModal(p));
+}
+
+async function uploadFinalAssetToDrive(projectId,file,{modalType='handover',clientId=''}={}){
+  if(!projectId)throw new Error('Select a project before uploading a final asset.');
+  if(!file)return;
+  state.driveUpload={
+    projectId,
+    clientId,
+    uploading:true,
+    fileName:file.name,
+    statusText:`Uploading to Drive... (${formatFileSize(file.size)||'preparing'})`,
+    error:'',
+    lastUrl:'',
+  };
+  refreshActiveVaultModal(modalType,projectId,clientId);
+
+  try{
+    const base64=await fileToBase64(file);
+    const mimeType=file.type||'application/octet-stream';
+    const response=await fetch(DRIVE_UPLOAD_SCRIPT_URL,{
+      method:'POST',
+      headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({
+        base64,
+        fileName:file.name,
+        mimeType,
+        projectId,
+      }),
+    });
+    if(!response.ok){
+      throw new Error(`Google Drive upload failed (HTTP ${response.status}).`);
+    }
+    const rawText=await response.text();
+    let result;
+    try{
+      result=JSON.parse(rawText);
+    }catch{
+      throw new Error('Unexpected response from Google Apps Script endpoint.');
+    }
+    const driveUrl=String(result?.url||result?.fileUrl||result?.driveUrl||'').trim();
+    if(!driveUrl){
+      throw new Error(result?.error||result?.message||'Apps Script did not return a Drive file URL.');
+    }
+
+    state.driveUpload={
+      ...state.driveUpload,
+      statusText:'Syncing Drive URL to project database...',
+    };
+    refreshActiveVaultModal(modalType,projectId,clientId);
+
+    const existing=projectById(projectId);
+    const ext=(file.name.split('.').pop()||'').toUpperCase();
+    const patch={
+      finalAssetsUrl:driveUrl,
+      driveAssetUrl:driveUrl,
+      finalAssetName:file.name,
+      finalAssetMimeType:mimeType,
+      finalAssetUploadedAt:new Date().toISOString(),
+      assetFormat:existing?.assetFormat||(ext?`${ext} · UNWATERMARKED MASTER`:'UNWATERMARKED MASTER FILE'),
+    };
+
+    try{
+      await syncProjectHandoverAsset(projectId,patch);
+    }catch(firestoreErr){
+      if(!BYPASS_AUTH_FOR_UI_PREVIEW)throw firestoreErr;
+      console.warn('Firestore updateDoc skipped in UI preview bypass mode:',firestoreErr?.message||firestoreErr);
+    }
+
+    state.workspace.projects=(state.workspace.projects||[]).map(p=>p.id===projectId?{...p,...patch}:p);
+    if(state.handoverProjectData?.id===projectId){
+      state.handoverProjectData={...state.handoverProjectData,...patch};
+    }
+
+    state.driveUpload={
+      projectId,
+      clientId,
+      uploading:false,
+      fileName:file.name,
+      statusText:'Uploaded to Google Drive & synced to Client Portal',
+      error:'',
+      lastUrl:driveUrl,
+    };
+    refreshActiveVaultModal(modalType,projectId,clientId);
+    toast('Final asset uploaded to Google Drive and synced to handover portal.');
+  }catch(error){
+    const message=error?.message||'Failed to upload file to Google Drive.';
+    state.driveUpload={
+      projectId,
+      clientId,
+      uploading:false,
+      fileName:file.name,
+      statusText:'',
+      error:message,
+      lastUrl:'',
+    };
+    refreshActiveVaultModal(modalType,projectId,clientId);
+    toast(message,'error');
+  }
+}
+
+function driveAssetUploaderBlock(p,{modalType='handover',clientId=''}={}){
+  if(!p)return '';
+  const u=state.driveUpload||{};
+  const isCurrent=u.projectId===p.id;
+  const isUploading=Boolean(isCurrent&&u.uploading);
+  const syncedUrl=String(p.finalAssetsUrl||'').trim();
+  const uploadedName=(isCurrent&&u.fileName)||p.finalAssetName||'';
+  return `
+    <div class="drive-upload-zone ${isUploading?'is-uploading':''}">
+      <div class="drive-upload-head">
+        <div>
+          <span class="eyebrow">AUTOMATED GOOGLE DRIVE UPLOAD</span>
+          <p class="drive-upload-copy">Select any final deliverable to encode, upload directly to Wiscode Drive, and auto-sync the unwatermarked URL to this project's Client Handover Portal.</p>
+        </div>
+        <label class="drive-upload-btn ${isUploading?'is-loading':''}" ${isUploading?'aria-busy="true"':''}>
+          <input
+            type="file"
+            class="drive-upload-input"
+            data-drive-upload-project="${esc(p.id)}"
+            data-drive-upload-modal="${esc(modalType)}"
+            data-drive-upload-client="${esc(clientId)}"
+            ${isUploading?'disabled':''}
+          />
+          ${isUploading
+            ? `<span class="drive-spinner" aria-hidden="true"></span><span>Uploading to Drive...</span>`
+            : `<span class="drive-upload-icon" aria-hidden="true">↑</span><span>Upload Final Asset</span>`}
+        </label>
+      </div>
+      ${isUploading?`<div class="drive-upload-progress"><span class="drive-spinner small" aria-hidden="true"></span><span>${esc(u.statusText||'Uploading to Drive...')} · <strong>${esc(u.fileName||'')}</strong></span></div>`:''}
+      ${isCurrent&&u.error?`<div class="drive-upload-error">${esc(u.error)}</div>`:''}
+      ${!isUploading&&syncedUrl?`
+        <div class="drive-upload-status">
+          <div class="drive-upload-status-meta">
+            <span class="drive-status-dot" aria-hidden="true"></span>
+            <div>
+              <strong>${uploadedName?esc(uploadedName):'Final Asset Linked'}</strong>
+              <a href="${esc(syncedUrl)}" target="_blank" rel="noopener noreferrer">${esc(syncedUrl)}</a>
+            </div>
+          </div>
+          <span class="drive-synced-tag">${isCurrent&&u.lastUrl?'SYNCED JUST NOW':'LIVE IN PORTAL'}</span>
+        </div>
+      `:''}
+    </div>
+  `;
+}
+
+function handoverLinkModal(p){
+  const url=handoverUrlFor(p.id);
+  const defaultThankYou=p.handoverMessage||`It was a pleasure bringing ${p.name} to life for ${p.clientName||'your team'}. Your complete unwatermarked final production files are unlocked below.`;
+  return `${modalHead('CLIENT HANDOVER PORTAL',p.name||'Project Handover','Upload final masters directly to Google Drive or share this private client-facing handover URL.')}
+    ${driveAssetUploaderBlock(p,{modalType:'handover'})}
+    <div class="handover-link-box">
+      <span class="eyebrow">GENERATED CLIENT PORTAL LINK</span>
+      <div class="handover-url-row">
+        <input type="text" id="handover-generated-url" readonly value="${esc(url)}" />
+        <button type="button" class="primary-button compact" data-copy-handover-url="${esc(url)}">Copy Link</button>
+      </div>
+      <div class="button-row">
+        <button type="button" class="secondary-button" data-preview-handover="${p.id}">Open Client Portal Preview ↗</button>
+      </div>
+    </div>
+    <form id="handover-config-form" class="stack-form" data-project-id="${p.id}">
+      <label>Unwatermarked Final Assets URL (Google Drive or Firebase Storage)
+        <input type="url" name="finalAssetsUrl" required value="${esc(p.finalAssetsUrl||'')}" placeholder="https://drive.google.com/drive/folders/... or https://firebasestorage.googleapis.com/..." />
+      </label>
+      <label>Deliverable Format Summary
+        <input name="assetFormat" value="${esc(p.assetFormat||'SVG · PDF/X-4 · 4K PNG Masters')}" placeholder="e.g. Vector Brand Kit · Print PDFs · Figma" />
+      </label>
+      <label>Personalized Client Thank-You Message
+        <textarea name="handoverMessage" rows="4">${esc(defaultThankYou)}</textarea>
+      </label>
+      <button type="submit" class="primary-button">Save Handover Settings</button>
+    </form>`;
+}
+
+function renderRoute(){if(state.handoverProjectId)return clientHandoverPortal(state.handoverProjectId);if(!state.authReady)return loading();if(!state.authUser||state.authUser.isAnonymous){if(state.route==='login')return authView();return publicLanding();}if(!state.profile){if(state.profileLoadError)return shell(`<div class="center-state"><span class="eyebrow">Connection problem</span><h2>StudioDesk database is unavailable.</h2><p>Your login is still recognized, but StudioDesk could not reach Firestore to load your profile. Nothing has been deleted. Check your connection and retry.</p><button data-action="reload-app" class="primary-button">Retry connection</button><button data-action="signout" class="text-button">Sign out</button></div>`);return shell(`<div class="center-state"><h2>Profile not found</h2><p>This login exists in Firebase Authentication but has no StudioDesk user profile yet.</p><button data-action="create-self-profile" class="primary-button">Create pending profile</button><button data-action="signout" class="text-button">Sign out</button></div>`);}if(state.profile.status!=='active'&&!hasActualRole('owner'))return pendingView();if(actualRole()==='client')return shell(`<div class="center-state"><h2>Client access is paused</h2><p>Please contact Wiscode Studio by email or WhatsApp.</p><button data-action="signout" class="secondary-button">Sign out</button></div>`);if(!routeAllowed(state.route))return accessDeniedView();switch(state.route){case'dashboard':return dashboard();case'projects':return projectsView();case'tasks':return tasksView();case'clients':return clientsView();case'team':return teamView();case'finance':return effectiveRole()==='client'?clientBillingView():financeView();case'services':return servicesView();case'packages':return packagesView();case'contracts':return contractsView();case'portfolio':return portfolioView();case'reviews':return reviewsView();case'settings':return settingsView();default:return dashboard();}}
 function loading(){return `<div class="loading-stage">${logo('large')}<h1>StudioDesk</h1><p>Opening your workspace…</p><div class="loader"><span></span></div></div>`;}
-function render(){app.innerHTML=renderRoute();bind();if(state.activeProjectId&&!state.modal&&effectiveRole()!=='client'){const p=projectById(state.activeProjectId);if(p){app.insertAdjacentHTML('beforeend',projectDetail(p));bindModal();}}}
+function render(){
+  app.innerHTML=renderRoute();
+  bind();
+  const chartRoot=$('#task-trends-chart-root');
+  if(chartRoot&&typeof mountTaskTrendsChart==='function'){
+    mountTaskTrendsChart(chartRoot,{tasks:state.workspace.tasks||[],projects:state.workspace.projects||[]});
+  }
+  if(!state.handoverProjectId&&state.activeProjectId&&!state.modal&&effectiveRole()!=='client'){
+    const p=projectById(state.activeProjectId);
+    if(p){app.insertAdjacentHTML('beforeend',projectDetail(p));bindModal();}
+  }
+}
 
 function openModal(html){state.modal=`<div class="modal-layer"><div class="modal-card">${html}</div></div>`;render();}
 function closeModal(){if(state.modal){state.modal='';render();return;}state.activeProjectId=null;render();}
 function modalHead(kicker,title,copy=''){return `<div class="modal-head"><div><span class="eyebrow">${esc(kicker)}</span><h2>${esc(title)}</h2>${copy?`<p>${esc(copy)}</p>`:''}</div><button class="modal-close">×</button></div>`;}
 function newProjectModal(){const clients=state.workspace.clients.filter(c=>!c.archived);return `${modalHead('Project','New project')}<form id="new-project-form" class="stack-form"><label>Project name<input name="name" required></label><label>Client<select name="clientId"><option value="">New client</option>${clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label><label>New client name<input name="clientName" placeholder="For a new client only"></label><div class="form-grid two"><label>Deadline<input type="date" name="deadline"></label><label>Agreed amount<input type="number" name="contractValue" min="0" value="0"></label></div><label>Currency<select name="currency"><option>NGN</option><option>USD</option><option>GBP</option></select></label><label>What are we doing?<textarea name="scopeLabel"></textarea></label><input type="hidden" name="type" value="${PROJECT_TYPES[0].id}"><input type="hidden" name="commercialRoute" value="${COMMERCIAL_ROUTES[0].id}"><input type="hidden" name="agreementMode" value="none"><button class="primary-button" type="submit">Create project</button></form>`;}
 function clientModal(c=null){return `${modalHead('Clients',c?'Edit client':'Add client')}<form id="client-form" class="stack-form" data-client-id="${c?.id||''}"><label>Name / business<input name="name" required value="${esc(c?.name||'')}"></label><div class="form-grid two"><label>Email<input type="email" name="email" value="${esc(c?.email||'')}"></label><label>Phone<input name="phone" value="${esc(c?.phone||'')}"></label></div><label>Company<input name="company" value="${esc(c?.company||'')}"></label>${isMainOwner()?`<label class="toggle-line test-toggle"><input type="checkbox" name="isTest" ${c?.isTest?'checked':''}> Test / dummy client</label>`:''}<button class="primary-button">${c?'Save client':'Add client'}</button></form>`;}
-function clientDetail(c){const allProjects=state.workspace.projects.filter(p=>p.clientId===c.id),ps=allProjects.filter(p=>!p.archived),invs=state.workspace.invoices.filter(i=>i.clientId===c.id),contracts=state.workspace.contracts.filter(x=>allProjects.some(p=>p.id===x.projectId)&&!x.archived);return `${modalHead('Client record',c.name||'Client','One client record connects identity, projects, agreements and billing.')}<div class="client-detail-summary"><div class="avatar xlarge">${esc((c.name||'C')[0])}</div><div><div class="role-badges">${c.isTest?'<span class="status-chip amber">TEST DATA</span>':''}</div><h3>${esc(c.company||c.name||'Client')}</h3><p>${esc(c.email||'No email')} · ${esc(c.phone||'No phone')}</p><small>Client ID ${esc(c.id.slice(0,10))}</small></div></div><div class="button-row">${canEditClient(c)?`<button class="primary-button" data-edit-client="${c.id}">Edit client</button><button class="secondary-button" data-archive-client="${c.id}">${c.archived?'Restore':'Archive'}</button>`:''}${isMainOwner()&&!allProjects.length?`<button class="danger-button" data-delete-client="${c.id}">Delete</button>`:''}</div><div class="client-related-grid"><section class="panel"><span class="eyebrow">Projects</span><h3>${ps.length}</h3>${ps.length?ps.slice(0,8).map(p=>`<button class="related-row" data-open-project="${p.id}"><span>${esc(p.name)}</span><small>${esc(p.status||'active')}</small></button>`).join(''):'<p class="muted-copy">No active projects.</p>'}</section><section class="panel"><span class="eyebrow">Invoices</span><h3>${invs.length}</h3>${invs.length?invs.slice(0,8).map(i=>`<div class="related-row"><span>${esc(i.invoiceNo||'Invoice')}</span><small>${fmt(i.amount,i.currency||'NGN')} · ${esc(i.status||'draft')}</small></div>`).join(''):'<p class="muted-copy">No invoices.</p>'}</section><section class="panel"><span class="eyebrow">Contracts</span><h3>${contracts.length}</h3>${contracts.length?contracts.slice(0,8).map(x=>`<div class="related-row"><span>${esc(x.title||'Agreement')}</span><small>${esc(x.status||'draft')}</small></div>`).join(''):'<p class="muted-copy">No agreements.</p>'}</section></div>`;}
+function clientDetail(c,selectedProjectId=''){
+  const allProjects=state.workspace.projects.filter(p=>p.clientId===c.id),ps=allProjects.filter(p=>!p.archived),invs=state.workspace.invoices.filter(i=>i.clientId===c.id),contracts=state.workspace.contracts.filter(x=>allProjects.some(p=>p.id===x.projectId)&&!x.archived);
+  const targetProject=(selectedProjectId&&ps.find(p=>p.id===selectedProjectId))||ps.find(isCompletedProject)||ps[0]||null;
+  return `${modalHead('Client Vault',c.name||'Client','One client vault connects identity, projects, agreements, billing and automated Google Drive asset handovers.')}
+    <div class="client-detail-summary"><div class="avatar xlarge">${esc((c.name||'C')[0])}</div><div><div class="role-badges">${c.isTest?'<span class="status-chip amber">TEST DATA</span>':''}</div><h3>${esc(c.company||c.name||'Client')}</h3><p>${esc(c.email||'No email')} · ${esc(c.phone||'No phone')}</p><small>Client ID ${esc(c.id.slice(0,10))}</small></div></div>
+    <div class="button-row">${canEditClient(c)?`<button class="primary-button" data-edit-client="${c.id}">Edit client</button><button class="secondary-button" data-archive-client="${c.id}">${c.archived?'Restore':'Archive'}</button>`:''}${isMainOwner()&&!allProjects.length?`<button class="danger-button" data-delete-client="${c.id}">Delete</button>`:''}</div>
+    ${targetProject?`
+      <div class="vault-drive-section">
+        ${ps.length>1?`<label class="vault-project-picker"><span>TARGET PROJECT FOR ASSET UPLOAD</span><select data-vault-upload-project-select="${esc(c.id)}">${ps.map(p=>`<option value="${esc(p.id)}" ${p.id===targetProject.id?'selected':''}>${esc(p.name)} (${esc((p.status||'active').replaceAll('_',' '))})</option>`).join('')}</select></label>`:''}
+        ${driveAssetUploaderBlock(targetProject,{modalType:'client-vault',clientId:c.id})}
+        <div class="button-row">
+          <button type="button" class="secondary-button" data-generate-handover="${esc(targetProject.id)}">Manage Handover Link</button>
+          <button type="button" class="secondary-button" data-preview-handover="${esc(targetProject.id)}">Open Client Portal Preview ↗</button>
+        </div>
+      </div>
+    `:''}
+    <div class="client-related-grid"><section class="panel"><span class="eyebrow">Projects</span><h3>${ps.length}</h3>${ps.length?ps.slice(0,8).map(p=>`<div class="related-row"><button class="text-button" data-open-project="${p.id}"><span>${esc(p.name)}</span></button>${isCompletedProject(p)?`<button class="primary-button compact" data-generate-handover="${p.id}">Handover Link</button>`:`<small>${esc(p.status||'active')}</small>`}</div>`).join(''):'<p class="muted-copy">No active projects.</p>'}</section><section class="panel"><span class="eyebrow">Invoices</span><h3>${invs.length}</h3>${invs.length?invs.slice(0,8).map(i=>`<div class="related-row"><span>${esc(i.invoiceNo||'Invoice')}</span><small>${fmt(i.amount,i.currency||'NGN')} · ${esc(i.status||'draft')}</small></div>`).join(''):'<p class="muted-copy">No invoices.</p>'}</section><section class="panel"><span class="eyebrow">Contracts</span><h3>${contracts.length}</h3>${contracts.length?contracts.slice(0,8).map(x=>`<div class="related-row"><span>${esc(x.title||'Agreement')}</span><small>${esc(x.status||'draft')}</small></div>`).join(''):'<p class="muted-copy">No agreements.</p>'}</section></div>`;
+}
 
 function publicRequestModal(service){return `${modalHead('Request creative work',service?.name||'Custom request','Submitting a request does not accept a job, lock a final price or create a contract.')}<form id="public-request-form" class="stack-form"><input type="hidden" name="serviceId" value="${esc(service?.id||'')}"><label>Your name<input name="name" required></label><label>Email<input type="email" name="email" required></label><label>Business / organization<input name="business"></label><label>What do you need?<textarea name="note" required>${service?`I am interested in ${service.name}.`:''}</textarea></label><label class="toggle-line"><input type="checkbox" required> I understand previews and proposals remain protected until final release.</label><button class="primary-button">Send request</button></form>`;}
-function editProjectModal(p){const clients=(state.workspace.clients||[]).filter(c=>!c.archived||c.id===p.clientId),workers=activeWorkers();return `${modalHead('Project','Edit, assign & reassign','Every project control lives here — no Firebase Console housekeeping.')}<form id="edit-project-form" class="stack-form" data-project-id="${p.id}"><label>Project name<input name="name" value="${esc(p.name||'')}" required></label><div class="form-grid two"><label>Client<select name="clientId"><option value="">No client</option>${clients.map(c=>`<option value="${c.id}" ${c.id===p.clientId?'selected':''}>${esc(c.name)} · ${esc(c.email||'no email')}</option>`).join('')}</select></label><label>Status<select name="status"><option value="active" ${p.status==='active'?'selected':''}>Active</option><option value="on_hold" ${p.status==='on_hold'?'selected':''}>On hold</option><option value="review" ${p.status==='review'?'selected':''}>In review</option><option value="closed" ${p.status==='closed'?'selected':''}>Closed</option></select></label></div><div class="form-grid two"><label>Deadline<input type="date" name="deadline" value="${esc(p.deadline||'')}"></label><label>Agreed value<input type="number" name="contractValue" min="0" value="${Number(projectValue(p))}"></label></div><label>Scope / description<textarea name="scopeLabel">${esc(p.scopeLabel||'')}</textarea></label><fieldset><legend>Assignments</legend><div class="assignment-picker"><div><span class="field-caption">Managers · add/remove/replace</span>${workers.map(u=>`<label><input type="checkbox" name="managerIds" value="${u.id}" ${p.managementUserIds?.includes(u.id)?'checked':''}> <span>${esc(u.displayName)} <small>${esc(u.email||'')}</small></span></label>`).join('')||'<small>No approved workers.</small>'}</div><div><span class="field-caption">Workers · leave all clear for Unassigned</span>${workers.map(u=>`<label><input type="checkbox" name="workerIds" value="${u.id}" ${p.workerIds?.includes(u.id)?'checked':''}> <span>${esc(u.displayName)} <small>${esc(roleLabel(primaryRole(u)))}</small></span></label>`).join('')||'<small>No approved workers.</small>'}</div></div></fieldset>${isMainOwner()?`<label class="toggle-line test-toggle"><input type="checkbox" name="isTest" ${p.isTest?'checked':''}> Test / dummy project</label>`:''}<button class="primary-button">Save project & assignments</button></form>`;}
+function editProjectModal(p){const clients=(state.workspace.clients||[]).filter(c=>!c.archived||c.id===p.clientId),workers=activeWorkers();return `${modalHead('Project','Edit, assign & reassign','Every project control lives here — including final asset handover links.')}<form id="edit-project-form" class="stack-form" data-project-id="${p.id}"><label>Project name<input name="name" value="${esc(p.name||'')}" required></label><div class="form-grid two"><label>Client<select name="clientId"><option value="">No client</option>${clients.map(c=>`<option value="${c.id}" ${c.id===p.clientId?'selected':''}>${esc(c.name)} · ${esc(c.email||'no email')}</option>`).join('')}</select></label><label>Status<select name="status"><option value="active" ${p.status==='active'?'selected':''}>Active</option><option value="on_hold" ${p.status==='on_hold'?'selected':''}>On hold</option><option value="review" ${p.status==='review'?'selected':''}>In review</option><option value="completed" ${p.status==='completed'?'selected':''}>Completed</option><option value="closed" ${p.status==='closed'?'selected':''}>Closed</option></select></label></div><div class="form-grid two"><label>Deadline<input type="date" name="deadline" value="${esc(p.deadline||'')}"></label><label>Agreed value<input type="number" name="contractValue" min="0" value="${Number(projectValue(p))}"></label></div><label>Final assets URL (Google Drive or Firebase Storage)<input type="url" name="finalAssetsUrl" value="${esc(p.finalAssetsUrl||'')}" placeholder="https://drive.google.com/... or https://firebasestorage.googleapis.com/..."></label><label>Scope / description<textarea name="scopeLabel">${esc(p.scopeLabel||'')}</textarea></label><fieldset><legend>Assignments</legend><div class="assignment-picker"><div><span class="field-caption">Managers · add/remove/replace</span>${workers.map(u=>`<label><input type="checkbox" name="managerIds" value="${u.id}" ${p.managementUserIds?.includes(u.id)?'checked':''}> <span>${esc(u.displayName)} <small>${esc(u.email||'')}</small></span></label>`).join('')||'<small>No approved workers.</small>'}</div><div><span class="field-caption">Workers · leave all clear for Unassigned</span>${workers.map(u=>`<label><input type="checkbox" name="workerIds" value="${u.id}" ${p.workerIds?.includes(u.id)?'checked':''}> <span>${esc(u.displayName)} <small>${esc(roleLabel(primaryRole(u)))}</small></span></label>`).join('')||'<small>No approved workers.</small>'}</div></div></fieldset>${isMainOwner()?`<label class="toggle-line test-toggle"><input type="checkbox" name="isTest" ${p.isTest?'checked':''}> Test / dummy project</label>`:''}<button class="primary-button">Save project & assignments</button></form>`;}
 function serviceModal(s=null){const cats=currentCategories();return `${modalHead('Service catalogue',s?'Edit service':'Create service')}<form id="service-form" class="stack-form" data-service-id="${s?.id||''}"><div class="form-grid two"><label>Name<input name="name" required value="${esc(s?.name||'')}"></label><label>Category<select name="categoryId">${cats.map(c=>`<option value="${c.id}" ${c.id===s?.categoryId?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label></div><label>Description<textarea name="description">${esc(s?.description||'')}</textarea></label><div class="form-grid two"><label>Pricing mode<select name="pricingMode"><option value="custom" ${s?.pricingMode==='custom'?'selected':''}>Custom quote</option><option value="fixed" ${s?.pricingMode==='fixed'?'selected':''}>Fixed</option><option value="starting" ${s?.pricingMode==='starting'?'selected':''}>Starting from</option><option value="per_unit" ${s?.pricingMode==='per_unit'?'selected':''}>Per unit</option></select></label><label>Price<input type="number" name="price" value="${Number(s?.price||s?.startingPrice||0)}"></label></div><label>Workflow template<select name="workflowTemplateId"><option value="">Custom / none</option>${Object.values(workflowTemplates).map(w=>`<option value="${w.id}" ${w.id===s?.workflowTemplateId?'selected':''}>${esc(w.name)}</option>`).join('')}</select></label><label class="toggle-line"><input type="checkbox" name="published" ${s?.published?'checked':''}> Publish this service on the public StudioDesk page</label><button class="primary-button">${s?'Save service':'Create service'}</button></form>`;}
 function categoryModal(c=null){return `${modalHead('Catalogue',c?'Edit category':'Create category')}<form id="category-form" class="stack-form" data-category-id="${c?.id||''}"><label>Category name<input name="name" required value="${esc(c?.name||'')}" placeholder="e.g. Motion Design"></label><button class="primary-button">${c?'Save category':'Create category'}</button></form>`;}
 function packageModal(p=null){const services=currentServices();return `${modalHead('Package templates',p?'Edit template':'Create template','Reusable packages are optional quoting tools, not mandatory project types.')}<form id="package-form" class="stack-form" data-package-id="${p?.id||''}"><label>Template name<input name="name" required value="${esc(p?.name||'')}"></label><label>Description<textarea name="description">${esc(p?.description||'')}</textarea></label><fieldset><legend>Included services</legend><div class="checkbox-list">${services.map(s=>`<label><input type="checkbox" name="serviceIds" value="${s.id}" ${p?.serviceIds?.includes(s.id)?'checked':''}><span>${esc(s.name)} <small>${priceLabel(s)}</small></span></label>`).join('')}</div></fieldset><div class="form-grid two"><label>Pricing<select name="pricingMode"><option value="calculated" ${p?.pricingMode!=='custom'?'selected':''}>Calculate from services</option><option value="custom" ${p?.pricingMode==='custom'?'selected':''}>Custom package price</option></select></label><label>Custom price<input type="number" name="customPrice" value="${Number(p?.customPrice||0)}"></label></div><label class="toggle-line"><input type="checkbox" name="published" ${p?.published?'checked':''}> Publish package</label><button class="primary-button">Save template</button></form>`;}
@@ -670,13 +1260,20 @@ function bindShared(root=document){
   qa('[data-action="create-contract"]').forEach(b=>b.onclick=()=>openModal(contractModal(state.activeProjectId)));
   qa('[data-action="edit-contract"]').forEach(b=>b.onclick=()=>openModal(contractModal(state.activeProjectId,contractFor(state.activeProjectId))));
   qa('[data-action="new-invoice"]').forEach(b=>b.onclick=()=>openModal(invoiceModal(state.activeProjectId||'')));
+  qa('[data-generate-handover]').forEach(b=>b.onclick=()=>{const p=projectById(b.dataset.generateHandover);if(p)openModal(handoverLinkModal(p));});
+  qa('[data-copy-handover-url]').forEach(b=>b.onclick=async()=>{const url=b.dataset.copyHandoverUrl;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(url);else{const input=$('#handover-generated-url');input?.select();document.execCommand?.('copy');}toast('Handover link copied to clipboard.');}catch{toast('Copy the link from the field above.','error');}});
+  qa('[data-preview-handover]').forEach(b=>b.onclick=()=>{const id=b.dataset.previewHandover;if(!id)return;state.modal='';state.activeProjectId=null;state.handoverProjectId=id;if(typeof history!=='undefined'&&history.pushState){history.pushState({handover:id},'',`?handover=${encodeURIComponent(id)}`);}render();});
+  qa('[data-action="exit-handover"]').forEach(b=>b.onclick=()=>{state.handoverProjectId='';state.handoverProjectData=null;state.route='clients';if(typeof history!=='undefined'&&history.pushState){history.pushState({},'',`${location.pathname}#/clients`);}render();});
+  qa('[data-vault-upload-project-select]').forEach(sel=>{sel.onchange=()=>{const c=clientById(sel.dataset.vaultUploadProjectSelect);if(c)openModal(clientDetail(c,sel.value));};});
+  qa('[data-drive-upload-project]').forEach(input=>{input.onchange=e=>{const file=e.currentTarget.files?.[0];if(!file)return;const projectId=e.currentTarget.dataset.driveUploadProject;const modalType=e.currentTarget.dataset.driveUploadModal||'handover';const clientId=e.currentTarget.dataset.driveUploadClient||'';e.currentTarget.value='';uploadFinalAssetToDrive(projectId,file,{modalType,clientId});};});
 }
 
 function bindForms(root=document){
   const q=sel=>$(sel,root);
+  q('#handover-config-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),id=e.currentTarget.dataset.projectId;const patch={finalAssetsUrl:String(fd.get('finalAssetsUrl')||'').trim(),assetFormat:String(fd.get('assetFormat')||'').trim(),handoverMessage:String(fd.get('handoverMessage')||'').trim()};if(BYPASS_AUTH_FOR_UI_PREVIEW){state.workspace.projects=state.workspace.projects.map(p=>p.id===id?{...p,...patch}:p);}else{await updateProject(id,patch);}const updated=projectById(id);if(updated)openModal(handoverLinkModal(updated));toast('Handover link settings saved.');},e.currentTarget.querySelector('button[type="submit"]')));
   q('#new-project-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget);let clientId=fd.get('clientId'),clientName=clientId?clientById(clientId)?.name:String(fd.get('clientName')||'').trim();if(!clientId&&!clientName)throw new Error('Enter the new client name.');const service=currentServices().find(x=>x.id===fd.get('serviceId')),pack=(state.workspace.packages.length?state.workspace.packages:starterPackages).find(x=>x.id===fd.get('packageId'));let workflow=[];if(service?.workflowTemplateId)workflow=(state.workspace.standards?.find(w=>w.id===service.workflowTemplateId)||workflowTemplates[service.workflowTemplateId])?.steps||[];else if(pack?.serviceIds?.length){const first=currentServices().find(x=>x.id===pack.serviceIds[0]);workflow=(state.workspace.standards?.find(w=>w.id===first?.workflowTemplateId)||workflowTemplates[first?.workflowTemplateId])?.steps||[];}const contractValue=Number(fd.get('contractValue')||0),isTest=isMainOwner()&&fd.get('isTest')==='on';const result=await createProject({client:clientId?null:{name:clientName||'Client',email:fd.get('clientEmail'),isTest},project:{name:fd.get('name'),type:fd.get('type'),clientId,clientName,deadline:fd.get('deadline'),currency:fd.get('currency'),commercialRoute:fd.get('commercialRoute'),contractValue,scopeLabel:fd.get('scopeLabel'),packageTemplateId:fd.get('packageId'),serviceId:fd.get('serviceId'),agreementMode:fd.get('agreementMode'),nextAction:'Review brief and production setup',isTest},workflow});clientId=result.clientId;const linked=clientById(clientId),selectedManagers=fd.getAll('managerIds'),managerIds=ownerWorkspace()?selectedManagers:[...new Set([state.authUser.uid,...selectedManagers])],workerIds=fd.getAll('workerIds');await setProjectAssignments(result.projectId,{managerIds,workerIds,clientUserIds:linked?.userIds||[]});await recordProjectActivity(result.projectId,'project_setup','Initial client and project assignments saved.',{managerIds,workerIds}).catch(()=>{});state.modal='';state.activeProjectId=null;state.route='projects';location.hash='#/projects';toast('Project created and assignments saved.');render();if(['custom_contract','uploaded_contract'].includes(fd.get('agreementMode')))setTimeout(()=>{state.activeProjectId=result.projectId;openModal(contractModal(result.projectId));},250);},e.currentTarget.querySelector('button[type="submit"]')));
 
-  q('#edit-project-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),id=e.currentTarget.dataset.projectId,p=projectById(id),client=clientById(fd.get('clientId')),managerIds=fd.getAll('managerIds'),workerIds=fd.getAll('workerIds');await updateProject(id,{name:fd.get('name'),clientId:client?.id||'',clientName:client?.name||'',status:fd.get('status'),deadline:fd.get('deadline'),contractValue:Number(fd.get('contractValue')||0),scopeLabel:fd.get('scopeLabel'),...(isMainOwner()?{isTest:fd.get('isTest')==='on'}:{})});await setProjectAssignments(id,{managerIds,workerIds,clientUserIds:client?.userIds||[]});await recordProjectActivity(id,'project_updated','Project details or assignments updated.',{managerIds,workerIds,clientId:client?.id||''}).catch(()=>{});state.modal='';toast('Project and assignments updated.');render();},e.currentTarget.querySelector('button[type="submit"]')));
+  q('#edit-project-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),id=e.currentTarget.dataset.projectId,p=projectById(id),client=clientById(fd.get('clientId')),managerIds=fd.getAll('managerIds'),workerIds=fd.getAll('workerIds');const patch={name:fd.get('name'),clientId:client?.id||'',clientName:client?.name||'',status:fd.get('status'),deadline:fd.get('deadline'),contractValue:Number(fd.get('contractValue')||0),finalAssetsUrl:String(fd.get('finalAssetsUrl')||'').trim(),scopeLabel:fd.get('scopeLabel'),...(isMainOwner()?{isTest:fd.get('isTest')==='on'}:{})};if(BYPASS_AUTH_FOR_UI_PREVIEW){state.workspace.projects=state.workspace.projects.map(x=>x.id===id?{...x,...patch,managementUserIds:managerIds,workerIds}:x);}else{await updateProject(id,patch);await setProjectAssignments(id,{managerIds,workerIds,clientUserIds:client?.userIds||[]});await recordProjectActivity(id,'project_updated','Project details or assignments updated.',{managerIds,workerIds,clientId:client?.id||''}).catch(()=>{});}state.modal='';toast('Project and assignments updated.');render();},e.currentTarget.querySelector('button[type="submit"]')));
 
   q('#task-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),id=e.currentTarget.dataset.taskId||'',existing=state.workspace.tasks.find(x=>x.id===id),projectId=fd.get('projectId')||existing?.projectId,p=projectById(projectId);if(!p)throw new Error('Choose a project.');const manager=canManageProject(p),operational=existing&&existing.assigneeIds?.includes(state.authUser.uid)&&!manager,status=fd.get('status')||existing?.status||'not-started',blockedReason=String(fd.get('blockedReason')||'').trim();if(status==='blocked'&&!blockedReason)throw new Error('Add a blocked reason before marking the task blocked.');if(id){const patch=operational?{status,blockedReason,progressNote:fd.get('progressNote')||''}:{title:fd.get('title'),details:fd.get('details'),deadline:fd.get('deadline'),priority:fd.get('priority'),status,estimatedHours:Number(fd.get('estimatedHours')||0),blockedReason,assigneeIds:fd.getAll('assigneeIds')};await updateTask(id,patch);toast('Task updated.');}else{if(!manager)throw new Error('Only a project manager/owner can create tasks for this project.');await createTask({projectId,title:fd.get('title'),details:fd.get('details'),deadline:fd.get('deadline'),assigneeIds:fd.getAll('assigneeIds'),estimatedHours:Number(fd.get('estimatedHours')||1),priority:fd.get('priority'),status,blockedReason,createdBy:state.authUser.uid});toast('Task created.');}state.modal='';render();},e.currentTarget.querySelector('button[type="submit"]')));
 
@@ -712,9 +1309,9 @@ function bind(){
   $$('[data-action="open-more"]').forEach(b=>b.onclick=()=>{state.moreMenu=true;state.profileMenu=false;render();});
   $$('[data-action="close-more"]').forEach(b=>b.onclick=()=>{state.moreMenu=false;render();});
   $$('[data-preview-role]').forEach(b=>b.onclick=()=>{state.previewRole=b.dataset.previewRole||null;state.profileMenu=false;state.route='dashboard';render();});
-  $$('[data-workspace-role]').forEach(b=>b.onclick=()=>runAction(async()=>{const role=b.dataset.workspaceRole;if(!rolesOf().includes(role))return;state.workspaceRole=role;sessionStorage.setItem('studiodeskWorkspaceRole',role);state.previewRole=null;state.profileMenu=false;await updateUserProfile(state.authUser.uid,{defaultWorkspace:role});state.route='dashboard';location.hash='#/dashboard';await startWorkspace();render();},b));
+  $$('[data-workspace-role]').forEach(b=>b.onclick=()=>runAction(async()=>{const role=b.dataset.workspaceRole;if(!rolesOf().includes(role))return;state.workspaceRole=role;sessionStorage.setItem('studiodeskWorkspaceRole',role);state.previewRole=null;state.profileMenu=false;if(!BYPASS_AUTH_FOR_UI_PREVIEW)await updateUserProfile(state.authUser.uid,{defaultWorkspace:role});state.route='dashboard';location.hash='#/dashboard';await startWorkspace();render();},b));
   $$('[data-toggle-password]').forEach(b=>b.onclick=()=>{const input=b.parentElement?.querySelector('input');if(!input)return;const show=input.type==='password';input.type=show?'text':'password';b.textContent=show?'Hide':'Show';b.setAttribute('aria-label',show?'Hide password':'Show password');});
-  $$('[data-action="signout"]').forEach(b=>b.onclick=()=>runAction(async()=>{await signOutUser();state.noteDrafts={};sessionStorage.removeItem('studiodeskWorkspaceRole');state.route='public';state.previewRole=null;state.workspaceRole=null;state.profileMenu=false;history.replaceState(null,'',location.pathname);render();},b));
+  $$('[data-action="signout"]').forEach(b=>b.onclick=()=>runAction(async()=>{if(!BYPASS_AUTH_FOR_UI_PREVIEW)await signOutUser();else{state.authUser=null;state.profile=null;}state.noteDrafts={};sessionStorage.removeItem('studiodeskWorkspaceRole');state.route='public';state.previewRole=null;state.workspaceRole=null;state.profileMenu=false;history.replaceState(null,'',location.pathname);render();},b));
   $$('[data-action="show-login"]').forEach(b=>b.onclick=()=>{state.route='login';location.hash='#/login';render();});
   $$('[data-action="back-public"]').forEach(b=>b.onclick=()=>{state.route='public';history.replaceState(null,'',location.pathname);render();});
   $$('[data-action="public-services"]').forEach(b=>b.onclick=()=>$('#public-services')?.scrollIntoView({behavior:'smooth'}));
@@ -724,10 +1321,10 @@ function bind(){
   $$('[data-tour-prev]').forEach(b=>b.onclick=()=>{if(state.tourStep>0){state.tourStep--;render();}});
   $$('[data-tour-next]').forEach(b=>b.onclick=()=>runAction(async()=>{const requested=state.profile?.requestedRole,role=rolesOf().length?effectiveRole():(requested==='client'?'client':'worker'),key=['owner','admin'].includes(role)?'owner':role==='client'?'client':'worker',steps=onboardingByRole[key]||onboardingByRole.worker;if(state.tourStep<steps.length-1){state.tourStep++;render();return;}await markOnboardingComplete();state.profile={...state.profile,onboardingComplete:true,onboardingEligible:false};state.tourStep=0;toast('Orientation complete. StudioDesk will not show it again.');render();},b));
 
-  $('#login-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget);await signInWithEmail(fd.get('email'),fd.get('password'));},e.currentTarget.querySelector('button[type="submit"]')));
-  $('#signup-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget);if(fd.get('password')!==fd.get('confirmPassword'))throw new Error('Passwords do not match.');await registerWithEmail(fd.get('email'),fd.get('password'));state.profile=await createPendingProfile({name:fd.get('name'),email:fd.get('email'),requestedRole:fd.get('requestedRole')});await recordTermsAcceptance({termsVersion:'studio-terms-v1',scope:'portal-signup'});state.route='dashboard';state.signupMode=false;state.tourStep=0;render();},e.currentTarget.querySelector('button[type="submit"]')));
-  $$('[data-action="google-login"]').forEach(b=>b.onclick=()=>runAction(async()=>{await signInWithGoogle();let existing=await getCurrentUserProfile().catch(()=>null);if(!existing){if(!confirm('Create a new StudioDesk account with Google and accept the current portal terms?')){await signOutUser();return;}existing=await ensureGoogleProfile({requestedRole:'worker'});await recordTermsAcceptance({termsVersion:'studio-terms-v1',scope:'google-portal-signup'});state.profile=existing;state.route='dashboard';state.tourStep=0;render();}},b));
-  $$('[data-action="forgot-password"]').forEach(b=>b.onclick=()=>runAction(async()=>{const email=prompt('Enter your email address');if(!email)return;await resetPassword(email);toast('Password reset email sent.');},b));
+  $('#login-form')?.addEventListener('submit',e=>{e.preventDefault();const form=e.currentTarget;runAction(async()=>{const fd=new FormData(form),email=String(fd.get('email')||'').trim();state.loginEmail=email;state.loginMessage='';if(BYPASS_AUTH_FOR_UI_PREVIEW){state.authUser={...MOCK_PREVIEW_AUTH_USER,email:email||MOCK_PREVIEW_AUTH_USER.email};state.profile={...MOCK_PREVIEW_PROFILE,email:email||MOCK_PREVIEW_PROFILE.email};state.authReady=true;state.route='dashboard';await startWorkspace();render();return;}try{await signInWithEmail(email,fd.get('password'));}catch(err){state.loginMessage=friendlyAuthError(err);render();throw err;}},form.querySelector('button[type="submit"]'));});
+  $('#signup-form')?.addEventListener('submit',e=>{e.preventDefault();const form=e.currentTarget;runAction(async()=>{const fd=new FormData(form);state.loginMessage='';if(fd.get('password')!==fd.get('confirmPassword'))throw new Error('Passwords do not match.');try{await registerWithEmail(fd.get('email'),fd.get('password'));}catch(err){state.loginMessage=friendlyAuthError(err);render();throw err;}state.profile=await createPendingProfile({name:fd.get('name'),email:fd.get('email'),requestedRole:fd.get('requestedRole')});await recordTermsAcceptance({termsVersion:'studio-terms-v1',scope:'portal-signup'});state.route='dashboard';state.signupMode=false;state.tourStep=0;render();},form.querySelector('button[type="submit"]'));});
+  $$('[data-action="google-login"]').forEach(b=>b.onclick=()=>runAction(async()=>{state.loginMessage='';try{await signInWithGoogle();}catch(err){state.loginMessage=friendlyAuthError(err);render();throw err;}let existing=await getCurrentUserProfile().catch(()=>null);if(!existing){if(!confirm('Create a new StudioDesk account with Google and accept the current portal terms?')){await signOutUser();return;}existing=await ensureGoogleProfile({requestedRole:'worker'});await recordTermsAcceptance({termsVersion:'studio-terms-v1',scope:'google-portal-signup'});state.profile=existing;state.route='dashboard';state.tourStep=0;render();}},b));
+  $$('[data-action="forgot-password"]').forEach(b=>b.onclick=()=>runAction(async()=>{const typed=$('#login-form input[name="email"]')?.value?.trim()||state.loginEmail||'';const email=typed||prompt('Enter your email address')||'';if(!email.trim()){state.loginMessage='Enter your email address in the Email field above, then click "Forgot password?".';render();return;}state.loginEmail=email.trim();try{await resetPassword(email.trim());state.loginMessage=`Password reset instructions were sent to ${email.trim()}. Check your inbox or spam folder.`;toast('Password reset email sent.');render();}catch(err){state.loginMessage=friendlyAuthError(err);render();throw err;}},b));
   $$('[data-action="create-self-profile"]').forEach(b=>b.onclick=()=>runAction(async()=>{state.profile=await createPendingProfile({name:state.authUser?.displayName||state.authUser?.email?.split('@')[0]||'New user',email:state.authUser?.email||'',requestedRole:'worker'});state.tourStep=0;await startWorkspace();render();},b));
   $$('[data-action="toggle-signup"]').forEach(b=>b.onclick=()=>{state.signupMode=!state.signupMode;state.loginMessage='';render();});
 
@@ -785,8 +1382,39 @@ function bindModal(){
 }
 function registrationTrainingView(){const requested=state.profile?.requestedRole;const role=rolesOf().length?effectiveRole():(requested==='client'?'client':'worker');const key=['owner','admin'].includes(role)?'owner':role==='client'?'client':'worker',steps=onboardingByRole[key]||onboardingByRole.worker,i=Math.min(state.tourStep,steps.length-1),step=steps[i];return `<div class="registration-tour-stage"><div class="registration-tour-card">${logo('large')}<span class="eyebrow">First-time StudioDesk orientation</span><div class="tour-counter">${i+1} / ${steps.length}</div><h1>${esc(step[1])}</h1><p>${esc(step[2])}</p><div class="tour-progress"><span style="width:${((i+1)/steps.length)*100}%"></span></div><div class="button-row"><button class="glass-button" data-tour-prev ${i===0?'disabled':''}>Previous</button><button class="primary-button liquid-action" data-tour-next>${i===steps.length-1?'Finish orientation':'Continue'}</button></div><small>This orientation appears once when an account is newly registered. It has no replay section afterward.</small></div></div>`;}
 function startTraining(){state.tourStep=0;render();}
-async function startWorkspace(){if(state.workspaceUnsub){try{state.workspaceUnsub()}catch{}state.workspaceUnsub=null;}state.workspace=emptyWorkspace();if(!state.authUser||state.authUser.isAnonymous||!state.profile)return;state.settings=await getStudioSettings().catch(()=>null);if(isOwner())state.workspaceUnsub=await subscribeOwnerWorkspace(data=>{state.workspace={...state.workspace,...data};render();});else{const role=actualRole(),scopedProfile={...state.profile,role,roles:[role],defaultWorkspace:role};state.workspaceUnsub=await subscribeRoleWorkspace(scopedProfile,data=>{state.workspace={...state.workspace,...data};render();});}}
+async function startWorkspace(){if(BYPASS_AUTH_FOR_UI_PREVIEW){state.settings=state.settings||MOCK_PREVIEW_SETTINGS;if(!state.workspace.projects.length)state.workspace=createMockPreviewWorkspace();return;}if(state.workspaceUnsub){try{state.workspaceUnsub()}catch{}state.workspaceUnsub=null;}state.workspace=emptyWorkspace();if(!state.authUser||state.authUser.isAnonymous||!state.profile)return;state.settings=await getStudioSettings().catch(()=>null);if(isOwner())state.workspaceUnsub=await subscribeOwnerWorkspace(data=>{state.workspace={...state.workspace,...data};render();});else{const role=actualRole(),scopedProfile={...state.profile,role,roles:[role],defaultWorkspace:role};state.workspaceUnsub=await subscribeRoleWorkspace(scopedProfile,data=>{state.workspace={...state.workspace,...data};render();});}}
+async function resolveHandoverPortal(projectId){
+  if(!projectId)return;
+  if(projectById(projectId)){state.handoverLoading=false;render();return;}
+  if(BYPASS_AUTH_FOR_UI_PREVIEW){state.handoverLoading=false;render();return;}
+  state.handoverLoading=true;render();
+  try{state.handoverProjectData=await getHandoverProject(projectId);}catch{state.handoverProjectData=null;}
+  finally{state.handoverLoading=false;render();}
+}
 async function bootstrap(){
+  if(typeof window!=='undefined'){
+    window.addEventListener('popstate',()=>{
+      state.handoverProjectId=getHandoverParam();
+      if(state.handoverProjectId)resolveHandoverPortal(state.handoverProjectId);
+      else render();
+    });
+  }
+  state.handoverProjectId=getHandoverParam();
+  if(BYPASS_AUTH_FOR_UI_PREVIEW){
+    state.connection={ready:true,mode:'preview',label:'UI Preview Mode'};
+    state.authUser=MOCK_PREVIEW_AUTH_USER;
+    state.profile=MOCK_PREVIEW_PROFILE;
+    state.authReady=true;
+    state.settings=MOCK_PREVIEW_SETTINGS;
+    state.workspace=createMockPreviewWorkspace();
+    if(['','public','login'].includes(state.route))state.route='dashboard';
+    render();
+    return;
+  }
+  if(state.handoverProjectId){
+    await resolveHandoverPortal(state.handoverProjectId);
+    return;
+  }
   state.connection=await firebaseConnectionStatus();
 
   await watchAuth(async user=>{

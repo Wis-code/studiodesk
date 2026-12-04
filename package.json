@@ -1,0 +1,21 @@
+{
+  "name": "studiodesk",
+  "version": "0.7.1",
+  "private": true,
+  "type": "module",
+  "description": "StudioDesk — creative operations for Wiscode Studio",
+  "scripts": {
+    "build:charts": "npx esbuild components/TaskTrendsChart.jsx --bundle --format=esm --jsx=automatic --minify --define:process.env.NODE_ENV='\"production\"' --outfile=dist/task-trends-chart.js",
+    "dev": "npm run build:charts && node server.js",
+    "start": "node server.js",
+    "build": "npm run build:charts && npm run lint && node tests/workspace-smoke.cjs",
+    "lint": "for f in server.js app.js sw.js core/*.js services/*.js data/*.js config/*.js; do node --check \"$f\" || exit 1; done"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "express": "^4.21.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
+  }
+}

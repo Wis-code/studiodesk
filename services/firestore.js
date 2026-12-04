@@ -406,3 +406,28 @@ export async function cleanupTestData(){
 
 export async function markOnboardingComplete(){const f=await ctx();const uid=f.auth.currentUser?.uid;if(uid)await updateUserProfile(uid,{onboardingComplete:true,onboardingEligible:false});}
 
+export async function getHandoverProject(projectId){
+  const f=await ctx();
+  if(!projectId)return null;
+  const snap=await f.firestoreSdk.getDoc(f.firestoreSdk.doc(f.db,collections.projects,String(projectId)));
+  return snap.exists()?withId(snap):null;
+}
+
+export async function syncProjectHandoverAsset(projectId,patch){
+  const f=await ctx();
+  if(!projectId)throw new Error('Missing project ID for handover sync.');
+  const ref=f.firestoreSdk.doc(f.db,collections.projects,String(projectId));
+  const payload={...clean(patch),updatedAt:f.firestoreSdk.serverTimestamp()};
+  try{
+    await f.firestoreSdk.updateDoc(ref,payload);
+  }catch(error){
+    if(error?.code==='not-found'||String(error?.message||'').includes('No document to update')){
+      await f.firestoreSdk.setDoc(ref,payload,{merge:true});
+    }else{
+      throw error;
+    }
+  }
+}
+
+
+
