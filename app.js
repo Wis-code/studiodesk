@@ -8,7 +8,7 @@ import {
   savePackageTemplate, archivePackageTemplate, deletePackageTemplate, duplicatePackageTemplate, createClient, updateClient, archiveClient, deleteClient, createProject, updateProject, setProjectAssignments, archiveProject, deleteProject,
   createTask, updateTask, deleteTask, approveUser, updateAccountAccess, rejectUser, updateUserProfile, createWorkerInvite, linkClientUser, unlinkClientUser, ensureClientLinkForUser,
   createContract, updateContract, archiveContract, voidContract, deleteContract, createInvoice, updateInvoice, issueInvoice, voidInvoice, deleteDraftInvoice, createInvoiceRevision, submitPayment, verifyPayment, createExpense, updateExpense, recordExpense, voidExpense, deleteDraftExpense,
-  createMoodboard, addMoodboardItem, updateMoodboard, updateMoodboardItem, deleteMoodboardItem, deleteMoodboard, createPreview, updatePreview, deletePreview, savePortfolioItem, markOnboardingComplete, recordProjectActivity, cleanupTestData, saveWorkflowTemplate, archiveWorkflowTemplate, deleteWorkflowTemplate, recordTermsAcceptance, submitPublicPackageRequest, getHandoverProject, syncProjectHandoverAsset,
+  createMoodboard, addMoodboardItem, updateMoodboard, updateMoodboardItem, deleteMoodboardItem, deleteMoodboard, createPreview, updatePreview, deletePreview, savePortfolioItem, markOnboardingComplete, recordProjectActivity, cleanupTestData, saveWorkflowTemplate, archiveWorkflowTemplate, deleteWorkflowTemplate, recordTermsAcceptance, submitPublicPackageRequest, getHandoverProject, syncProjectHandoverAsset, getReceiptBundle, recordReceiptSent,
 } from './services/firestore.js';
 import { mountTaskTrendsChart } from './dist/task-trends-chart.js';
 
@@ -63,6 +63,19 @@ function handoverUrlFor(projectId) {
   const origin = typeof location !== 'undefined' && location.origin ? location.origin : '';
   const pathname = typeof location !== 'undefined' && location.pathname ? location.pathname : '/';
   return `${origin}${pathname}?handover=${encodeURIComponent(projectId)}`;
+}
+function getReceiptParam() {
+  try {
+    if (typeof URLSearchParams === 'undefined' || typeof location === 'undefined') return '';
+    return new URLSearchParams(location.search || '').get('receipt') || '';
+  } catch {
+    return '';
+  }
+}
+function receiptUrlFor(invoiceId) {
+  const origin = typeof location !== 'undefined' && location.origin ? location.origin : '';
+  const pathname = typeof location !== 'undefined' && location.pathname ? location.pathname : '/';
+  return `${origin}${pathname}?receipt=${encodeURIComponent(invoiceId)}`;
 }
 function createMockPreviewWorkspace() {
   const now = new Date();
@@ -225,10 +238,46 @@ function createMockPreviewWorkspace() {
       { id: 'task-8', projectId: 'proj-kora', title: 'Packaging foil color calibration', status: 'approved', deadline: lastWeek, completedAt: lastWeek, assigneeIds: ['worker-tunde'], sortOrder: 7, archived: false },
     ],
     invoices: [
-      { id: 'inv-1', invoiceNo: 'WSC-2026-104218', projectId: 'proj-kora', clientId: 'cli-kora', clientName: 'Kora Botanics', milestoneLabel: '50% Project Deposit', amount: 1200000, paidAmount: 1200000, balance: 0, currency: 'NGN', status: 'paid', dueDate: lastWeek, issuedAt: lastWeek, clientVisible: true },
-      { id: 'inv-2', invoiceNo: 'WSC-2026-104295', projectId: 'proj-velo', clientId: 'cli-velo', clientName: 'Velo Mobility', milestoneLabel: 'Milestone 2 — UI & Motion Build', amount: 1900000, paidAmount: 950000, balance: 950000, currency: 'NGN', status: 'partially_paid', dueDate: lastWeek, issuedAt: lastWeek, clientVisible: true },
-      { id: 'inv-3', invoiceNo: 'WSC-2026-104312', projectId: 'proj-luma', clientId: 'cli-luma', clientName: 'Luma Hospitality', milestoneLabel: 'Discovery & Identity Deposit', amount: 825000, paidAmount: 0, balance: 825000, currency: 'NGN', status: 'sent', dueDate: nextWeek, issuedAt: today, clientVisible: true },
-      { id: 'inv-4', invoiceNo: 'WSC-2026-104340', projectId: 'proj-kora', clientId: 'cli-kora', clientName: 'Kora Botanics', milestoneLabel: 'Final Balance on Delivery', amount: 1200000, paidAmount: 0, balance: 1200000, currency: 'NGN', status: 'draft', dueDate: inTwoWeeks, clientVisible: false },
+      {
+        id: 'inv-1', invoiceNo: 'WSC-2026-104218', projectId: 'proj-kora', clientId: 'cli-kora', clientName: 'Kora Botanics', milestoneLabel: '50% Project Deposit',
+        lineItems: [
+          { description: 'Brand Strategy & Positioning Workshop', qty: 1, unitPrice: 350000, total: 350000 },
+          { description: 'Primary Wordmark & Botanical Monogram Suite', qty: 1, unitPrice: 450000, total: 450000 },
+          { description: 'Packaging Dieline Architecture (3 SKUs)', qty: 3, unitPrice: 120000, total: 360000 },
+          { description: 'Foil & Emboss Pre-Press Print Calibration', qty: 1, unitPrice: 40000, total: 40000 },
+        ],
+        subtotal: 1200000, discount: 0, taxRate: 0, taxAmount: 0,
+        amount: 1200000, paidAmount: 1200000, balance: 0, currency: 'NGN', status: 'paid', dueDate: lastWeek, issuedAt: lastWeek, clientVisible: true,
+      },
+      {
+        id: 'inv-2', invoiceNo: 'WSC-2026-104295', projectId: 'proj-velo', clientId: 'cli-velo', clientName: 'Velo Mobility', milestoneLabel: 'Milestone 2 — UI & Motion Build',
+        lineItems: [
+          { description: 'Responsive Product Launch Web Experience (8 Pages)', qty: 1, unitPrice: 1100000, total: 1100000 },
+          { description: '3D Hero Vehicle Motion Sequence (4K Master)', qty: 1, unitPrice: 550000, total: 550000 },
+          { description: 'Social Launch Motion Templates', qty: 5, unitPrice: 50000, total: 250000 },
+        ],
+        subtotal: 1900000, discount: 0, taxRate: 0, taxAmount: 0,
+        amount: 1900000, paidAmount: 950000, balance: 950000, currency: 'NGN', status: 'partially_paid', dueDate: lastWeek, issuedAt: lastWeek, clientVisible: true,
+      },
+      {
+        id: 'inv-3', invoiceNo: 'WSC-2026-104312', projectId: 'proj-luma', clientId: 'cli-luma', clientName: 'Luma Hospitality', milestoneLabel: 'Discovery & Identity Deposit',
+        lineItems: [
+          { description: 'Hospitality Brand Audit & Visual Territory Board', qty: 1, unitPrice: 325000, total: 325000 },
+          { description: 'Boutique Monogram & Wayfinding Concept Set', qty: 1, unitPrice: 500000, total: 500000 },
+        ],
+        subtotal: 825000, discount: 0, taxRate: 0, taxAmount: 0,
+        amount: 825000, paidAmount: 0, balance: 825000, currency: 'NGN', status: 'sent', dueDate: nextWeek, issuedAt: today, clientVisible: true,
+      },
+      {
+        id: 'inv-4', invoiceNo: 'WSC-2026-104340', projectId: 'proj-kora', clientId: 'cli-kora', clientName: 'Kora Botanics', milestoneLabel: 'Final Balance on Delivery',
+        lineItems: [
+          { description: 'Master Brand Guidelines Book (Print & Digital PDF)', qty: 1, unitPrice: 550000, total: 550000 },
+          { description: 'Retail Display & Countertop Mockup Kit', qty: 2, unitPrice: 225000, total: 450000 },
+          { description: 'Final Unwatermarked Master File Packaging', qty: 1, unitPrice: 200000, total: 200000 },
+        ],
+        subtotal: 1200000, discount: 0, taxRate: 0, taxAmount: 0,
+        amount: 1200000, paidAmount: 0, balance: 1200000, currency: 'NGN', status: 'draft', dueDate: inTwoWeeks, clientVisible: false,
+      },
     ],
     payments: [
       { id: 'pay-1', invoiceId: 'inv-1', projectId: 'proj-kora', clientId: 'cli-kora', amount: 1200000, currency: 'NGN', method: 'bank_transfer', reference: 'MP-9928410', status: 'verified', verifiedAt: lastWeek, createdAt: lastWeek },
@@ -257,6 +306,7 @@ const emptyWorkspace=()=>({projects:[],clients:[],tasks:[],users:[],invoices:[],
 const state={
   route:location.hash.replace('#/','')||(BYPASS_AUTH_FOR_UI_PREVIEW?'dashboard':'public'), authUser:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_AUTH_USER:null, profile:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_PROFILE:null, authReady:BYPASS_AUTH_FOR_UI_PREVIEW,
   handoverProjectId:getHandoverParam(), handoverProjectData:null, handoverLoading:false,
+  receiptInvoiceId:getReceiptParam(), receiptBundleData:null, receiptLoading:false,
   driveUpload:{projectId:'',clientId:'',uploading:false,fileName:'',statusText:'',error:'',lastUrl:''},
   connection:{ready:BYPASS_AUTH_FOR_UI_PREVIEW,label:BYPASS_AUTH_FOR_UI_PREVIEW?'UI Preview Mode':'Connecting…'}, profileLoadError:null, workspace:emptyWorkspace(),
   settings:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_SETTINGS:null, publicServices:[], previewRole:null, workspaceRole:sessionStorage.getItem('studiodeskWorkspaceRole')||null, profileMenu:false, moreMenu:false, modal:'', activeProjectId:null, activeProjectTab:'overview', noteDrafts:{}, toast:null, workspaceUnsub:null, profileUnsub:null,
@@ -439,28 +489,34 @@ async function buildPdfBlob(title,body){
   const rect=(x,yv,w,h,fill,stroke=null)=>{cmd(`${fill} rg ${x} ${yv} ${w} ${h} re f\n`);if(stroke)cmd(`${stroke} RG ${x} ${yv} ${w} ${h} re S\n`)};
   const wrapped=(t,x,width,size=10,bold=false,lh=15)=>{const max=Math.max(20,Math.floor(width/(size*.56)));for(const line of wrapPdfLine(t,max)){ensure(lh);text(line,x,y,size,bold);y-=lh}};
   const drawHeader=()=>{
-    rect(0,760,595,82,'0.141 0.180 0.239');rect(0,755,595,5,'0.400 1.000 0.800');
-    if(logo)cmd('q 38 0 0 38 42 783 cm /Im1 Do Q\n');
-    text('WISCODE STUDIO',logo?92:42,808,9,true,'0.400 1.000 0.800');
-    text(title,logo?92:42,782,22,true,'1 1 1');
-    text(company+(reg?'   RC: '+reg:''),330,808,8,false,'0.88 0.91 0.94');
-    text('Generated '+new Date().toLocaleDateString('en-NG'),330,792,8,false,'0.88 0.91 0.94');
+    rect(0,758,595,84,'0.071 0.071 0.071');rect(0,753,595,5,'0.000 1.000 0.522');
+    if(logo)cmd('q 38 0 0 38 42 782 cm /Im1 Do Q\n');
+    text('WISCODE STUDIO',logo?92:42,808,9,true,'0.000 1.000 0.522');
+    text(title,logo?92:42,780,20,true,'1 1 1');
+    text(company+(reg?'   RC: '+reg:''),330,808,8,false,'0.72 0.72 0.72');
+    text('Generated '+new Date().toLocaleDateString('en-NG'),330,792,8,false,'0.72 0.72 0.72');
   };
   drawHeader();
   y=720;
   for(const sec of sections){
     if(sec.type==='kv'){
-      const h=Math.max(54,18+sec.rows.length*20);ensure(h+16);rect(38,y-h+12,519,h,'0.965 0.976 0.976','0.86 0.89 0.90');
+      const h=Math.max(54,18+sec.rows.length*20);ensure(h+16);rect(38,y-h+12,519,h,'0.972 0.976 0.975','0.86 0.89 0.88');
       let yy=y-8;sec.rows.forEach(r=>{if(r.label){text(r.label.toUpperCase(),54,yy,7.5,true,'0.32 0.37 0.42');const max=Math.max(20,Math.floor(350/(10.5*.56)));const lines=wrapPdfLine(r.value||'-',max);lines.forEach((line,li)=>text(line,184,yy-li*13,10.5,true));yy-=Math.max(20,lines.length*13+6);}else{const lines=wrapPdfLine(r.value,76);lines.forEach((line,li)=>text(line,54,yy-li*14,10.5,true));yy-=Math.max(20,lines.length*14+6)}});y=Math.min(yy-12,y-h-8);
     } else if(sec.type==='table'){
-      const cols=Math.max(...sec.rows.map(r=>r.length)),left=38,width=519,colW=width/cols,rowH=28;ensure(rowH*(sec.rows.length+1)+18);
-      sec.rows.forEach((r,ri)=>{rect(left,y-rowH+5,width,rowH,ri===0?'0.141 0.180 0.239':ri%2?'0.985 0.989 0.989':'0.955 0.968 0.968');r.forEach((cell,ci)=>text(cell||'-',left+12+ci*colW,y-13,ri===0?9:9.5,ri===0,ri===0?'1 1 1':'0.141 0.180 0.239'));y-=rowH});y-=14;
+      const cols=Math.max(...sec.rows.map(r=>r.length)),left=38,width=519,rowH=28;
+      const colWidths=cols===4?[255,54,105,105]:Array.from({length:cols},()=>width/cols);
+      const colX=[];let acc=left;colWidths.forEach(w=>{colX.push(acc);acc+=w;});
+      ensure(rowH*(sec.rows.length+1)+18);
+      sec.rows.forEach((r,ri)=>{rect(left,y-rowH+5,width,rowH,ri===0?'0.071 0.071 0.071':ri%2?'0.985 0.989 0.988':'0.955 0.966 0.962');r.forEach((cell,ci)=>{const val=String(cell||'-');const maxChars=Math.max(10,Math.floor((colWidths[ci]-16)/5.4));const clipped=val.length>maxChars?val.slice(0,maxChars-1)+'…':val;text(clipped,colX[ci]+10,y-13,ri===0?8.5:9.2,ri===0||ci===cols-1,ri===0?(ci===cols-1?'0.000 1.000 0.522':'1 1 1'):'0.10 0.12 0.15');});y-=rowH});y-=14;
     } else if(sec.type==='total'){
       ensure(82);
+      const labelMatch=sec.text.match(/^([^:]+):/);
+      const label=(labelMatch?labelMatch[1]:'TOTAL / AMOUNT').toUpperCase();
       const amount=sec.text.replace(/^.*?:\s*/,'');
-      rect(320,y-60,237,64,'0.141 0.180 0.239');
-      text('TOTAL / AMOUNT',338,y-17,7.5,true,'0.400 1.000 0.800');
-      text(amount,338,y-43,17,true,'1 1 1');
+      rect(310,y-60,247,64,'0.071 0.071 0.071');
+      rect(310,y-60,4,64,'0.000 1.000 0.522');
+      text(label,328,y-17,7.5,true,'0.000 1.000 0.522');
+      text(amount,328,y-43,17,true,'1 1 1');
       y-=82;
     } else if(sec.type==='heading'){
       ensure(35);text(sec.text,38,y,13,true);y-=24;
@@ -469,27 +525,79 @@ async function buildPdfBlob(title,body){
     }
   }
   const pageNums=[];let next=logo?6:5;pages.forEach(()=>{pageNums.push(next);next+=2});objects[2]=`<< /Type /Pages /Count ${pages.length} /Kids [${pageNums.map(n=>n+' 0 R').join(' ')}] >>`;
-  pages.forEach((parts,idx)=>{const pn=pageNums[idx],cn=pn+1;let c=parts.join('');c+=`0.89 0.91 0.92 RG 38 45 519 0 re S\n`;c+=`BT /F1 8 Tf 0.42 0.46 0.52 rg 38 28 Td (Wiscode Studio - StudioDesk - Page ${idx+1}/${pages.length}) Tj ET\n`;const xobj=logo?' /XObject << /Im1 5 0 R >>':'';objects[pn]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobj} >> /Contents ${cn} 0 R >>`;objects[cn]=`<< /Length ${c.length} >>\nstream\n${c}endstream`});
+  pages.forEach((parts,idx)=>{const pn=pageNums[idx],cn=pn+1;let c=parts.join('');c+=`0.89 0.91 0.92 RG 38 45 519 0 re S\n`;c+=`BT /F1 8 Tf 0.42 0.46 0.52 rg 38 28 Td (Wiscode Studio - StudioDesk Official Document - Page ${idx+1}/${pages.length}) Tj ET\n`;const xobj=logo?' /XObject << /Im1 5 0 R >>':'';objects[pn]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobj} >> /Contents ${cn} 0 R >>`;objects[cn]=`<< /Length ${c.length} >>\nstream\n${c}endstream`});
   let pdf='%PDF-1.4\n%StudioDesk\n',offsets=[0];for(let i=1;i<objects.length;i++){if(!objects[i])continue;offsets[i]=pdf.length;pdf+=`${i} 0 obj\n${objects[i]}\nendobj\n`}const xref=pdf.length;pdf+=`xref\n0 ${objects.length}\n0000000000 65535 f \n`;for(let i=1;i<objects.length;i++)pdf+=objects[i]?String(offsets[i]).padStart(10,'0')+' 00000 n \n':'0000000000 00000 f \n';pdf+=`trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;return new Blob([pdf],{type:'application/pdf'});
 }
-function documentHtml(title,body,pdfUrl,fileName){const logoUrl=new URL('./assets/studiodesk-mark.png',location.href).href;return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>*{box-sizing:border-box}body{font-family:'Space Grotesk',Arial,sans-serif;color:#242E3D;margin:0;background:#eef3f2}.toolbar{position:sticky;top:0;z-index:4;display:flex;gap:8px;flex-wrap:wrap;padding:12px max(16px,calc((100vw - 900px)/2));background:#242E3D}.toolbar button,.toolbar a{border:0;border-radius:10px;padding:10px 13px;text-decoration:none;font:600 13px Arial;cursor:pointer}.primary{background:#66FFCC;color:#242E3D}.secondary{background:#FDFFFE;color:#242E3D}.sheet{max-width:900px;margin:20px auto;padding:52px;background:#FDFFFE;min-height:1100px;box-shadow:0 18px 50px rgba(36,46,61,.12)}.brand{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #242E3D;padding-bottom:18px;gap:20px}.brand-left{display:flex;gap:14px;align-items:center}.brand img{width:48px;height:48px;object-fit:contain}.brand h1{margin:4px 0 0;font-size:29px}.mint{color:#21856b;font-size:12px;font-weight:700;letter-spacing:.13em}.meta{color:#667080;font-size:12px;text-align:right}.total{font-size:28px}.box{border:1px solid #dfe5e8;border-radius:14px;padding:18px;margin:18px 0}table{width:100%;border-collapse:collapse;margin:20px 0}th,td{text-align:left;padding:12px;border-bottom:1px solid #e5eaed;vertical-align:top}th{background:#f4f7f7}footer{margin-top:44px;color:#667080;font-size:12px;border-top:1px solid #e5eaed;padding-top:16px}@media(max-width:700px){.sheet{margin:0;padding:28px 20px;min-height:100vh;box-shadow:none}.brand{display:grid}.meta{text-align:left}.toolbar{padding:10px}.toolbar>*{flex:1;text-align:center}}@media print{.toolbar{display:none}.sheet{box-shadow:none;margin:0;padding:20px;max-width:none}.brand{break-inside:avoid}}</style></head><body><div class="toolbar"><button class="primary" onclick="window.print()">Print / Save PDF</button><a class="secondary" id="downloadPdf" href="${pdfUrl}" download="${fileName}">Download PDF</a><button class="secondary" id="sharePdf">Share PDF</button></div><div class="sheet"><div class="brand"><div class="brand-left"><img src="${logoUrl}" alt="Wiscode Studio"><div><div class="mint">WISCODE STUDIO</div><h1>${esc(title)}</h1></div></div><div class="meta">${esc(state.settings?.registeredCompanyName||'Wiscode Innovations Limited')}<br>${esc(state.settings?.registrationNumber||'')}</div></div>${body}<footer>Generated by StudioDesk · ${new Date().toLocaleString('en-NG')}</footer></div><script>document.getElementById('sharePdf').onclick=async()=>{try{const r=await fetch(${JSON.stringify(pdfUrl)});const blob=await r.blob();const file=new File([blob],${JSON.stringify(fileName)},{type:'application/pdf'});if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){await navigator.share({title:${JSON.stringify(title)},files:[file]})}else{document.getElementById('downloadPdf').click();alert('PDF downloaded. Share it from your device.') }}catch(e){console.error(e);document.getElementById('downloadPdf').click()}}</script></body></html>`;}
+function documentHtml(title,body,pdfUrl,fileName){const logoUrl=new URL('./assets/studiodesk-mark.png',location.href).href;return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>*{box-sizing:border-box}body{font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;color:#121212;margin:0;background:#121212}.toolbar{position:sticky;top:0;z-index:4;display:flex;gap:10px;flex-wrap:wrap;padding:14px max(16px,calc((100vw - 880px)/2));background:#181818;border-bottom:1px solid rgba(255,255,255,.08)}.toolbar button,.toolbar a{border:0;border-radius:12px;padding:10px 16px;text-decoration:none;font:700 13px system-ui,sans-serif;cursor:pointer}.primary{background:#00FF85;color:#07140D}.secondary{background:#252525;color:#FFFFFF;border:1px solid rgba(255,255,255,.12)}.sheet{max-width:880px;margin:28px auto;padding:54px;background:#FFFFFF;border-radius:24px;min-height:1040px;box-shadow:0 28px 80px rgba(0,0,0,.45)}.brand{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #121212;padding-bottom:20px;gap:20px}.brand-left{display:flex;gap:16px;align-items:center}.brand img{width:52px;height:52px;object-fit:contain;border-radius:14px;background:#121212;padding:8px}.brand h1{margin:4px 0 0;font-size:28px;letter-spacing:-.03em}.mint{color:#00A859;font-size:11px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}.meta{color:#5A6472;font-size:12px;text-align:right;line-height:1.6}.total{font-size:26px;font-weight:800;text-align:right;margin-top:20px}.box{border:1px solid #E3E7EC;background:#F8FAFA;border-radius:16px;padding:18px 20px;margin:18px 0;line-height:1.7}table{width:100%;border-collapse:collapse;margin:22px 0;border-radius:14px;overflow:hidden}th,td{text-align:left;padding:13px 14px;border-bottom:1px solid #EAECEF;vertical-align:top;font-size:14px}th{background:#121212;color:#FFFFFF;font-size:11px;letter-spacing:.12em;text-transform:uppercase}th:last-child,td:last-child{text-align:right}footer{margin-top:44px;color:#687280;font-size:12px;border-top:1px solid #E5E8EC;padding-top:16px;display:flex;justify-content:space-between}@media(max-width:700px){.sheet{margin:0;padding:28px 20px;border-radius:0;min-height:100vh;box-shadow:none}.brand{display:grid}.meta{text-align:left}.toolbar{padding:10px}.toolbar>*{flex:1;text-align:center}}@media print{body{background:#FFFFFF}.toolbar{display:none}.sheet{box-shadow:none;margin:0;padding:20px;max-width:none;border-radius:0}.brand{break-inside:avoid}}</style></head><body><div class="toolbar"><button class="primary" onclick="window.print()">Print / Save PDF</button><a class="secondary" id="downloadPdf" href="${pdfUrl}" download="${fileName}">Download PDF</a><button class="secondary" id="sharePdf">Share PDF</button></div><div class="sheet"><div class="brand"><div class="brand-left"><img src="${logoUrl}" alt="Wiscode Studio"><div><div class="mint">WISCODE STUDIO</div><h1>${esc(title)}</h1></div></div><div class="meta"><strong>${esc(state.settings?.registeredCompanyName||'Wiscode Innovations Limited')}</strong><br>${esc(state.settings?.registrationNumber||'Official Studio Record')}</div></div>${body}<footer><span>Generated by StudioDesk · Wiscode Studio</span><span>${new Date().toLocaleString('en-NG')}</span></footer></div><script>document.getElementById('sharePdf').onclick=async()=>{try{const r=await fetch(${JSON.stringify(pdfUrl)});const blob=await r.blob();const file=new File([blob],${JSON.stringify(fileName)},{type:'application/pdf'});if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){await navigator.share({title:${JSON.stringify(title)},files:[file]})}else{document.getElementById('downloadPdf').click();}}catch(e){console.error(e);document.getElementById('downloadPdf').click()}}</script></body></html>`;}
 async function openPrintDocument(title,body){try{const pdfBlob=await buildPdfBlob(title,body),pdfUrl=URL.createObjectURL(pdfBlob),fileName=(safeFile(title)||'StudioDesk-document')+'.pdf',html=documentHtml(title,body,pdfUrl,fileName),htmlUrl=URL.createObjectURL(new Blob([html],{type:'text/html'}));const w=window.open(htmlUrl,'_blank');if(!w){URL.revokeObjectURL(htmlUrl);toast('Allow pop-ups to preview this document.','error');return;}setTimeout(()=>URL.revokeObjectURL(htmlUrl),60000);setTimeout(()=>URL.revokeObjectURL(pdfUrl),300000);}catch(err){console.error(err);toast('Could not build this document.','error');}}
 async function shareDocumentPdf(title,body){try{const blob=await buildPdfBlob(title,body),file=new File([blob],(safeFile(title)||'StudioDesk-document')+'.pdf',{type:'application/pdf'});if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){await navigator.share({title,files:[file]});return}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('PDF downloaded. Share it from your device.');}catch(e){if(e?.name!=='AbortError'){console.error(e);toast('Could not share the PDF.','error')}}}
+function normalizeLineItems(raw){
+  if(!Array.isArray(raw))return [];
+  return raw.map(item=>{
+    const description=String(item?.description||item?.name||'').trim();
+    const qty=Math.max(1,Number(item?.qty??item?.quantity??1)||1);
+    const unitPrice=Math.max(0,Number(item?.unitPrice??item?.price??0)||0);
+    return {description,qty,unitPrice,total:qty*unitPrice};
+  }).filter(x=>x.description||x.unitPrice>0);
+}
+function invoiceBreakdown(i,projectOverride=null){
+  const p=projectOverride||projectById(i?.projectId);
+  const currency=i?.currency||'NGN';
+  const rawItems=normalizeLineItems(i?.lineItems);
+  const items=rawItems.length?rawItems:[{
+    description:i?.milestoneLabel||p?.scopeLabel||p?.name||'Professional creative services',
+    qty:1,
+    unitPrice:Number(i?.amount||0),
+    total:Number(i?.amount||0),
+  }];
+  const subtotal=rawItems.length?items.reduce((s,x)=>s+x.total,0):Number(i?.subtotal??i?.amount??0);
+  const discount=Math.max(0,Number(i?.discount||0));
+  const taxRate=Math.max(0,Number(i?.taxRate||0));
+  const taxable=Math.max(0,subtotal-discount);
+  const taxAmount=i?.taxAmount!==undefined&&!rawItems.length?Number(i.taxAmount||0):Math.round((taxable*taxRate)/100);
+  const total=rawItems.length?Math.max(0,taxable+taxAmount):Number(i?.amount||0);
+  const paid=Number(i?.paidAmount||0);
+  const balance=i?.balance!==undefined?Number(i.balance):Math.max(0,total-paid);
+  return {items,subtotal,discount,taxRate,taxAmount,total,paid,balance,currency,hasCustomItems:rawItems.length>0};
+}
+function latestVerifiedPaymentFor(invoice){
+  if(!invoice)return null;
+  const found=(state.workspace.payments||[])
+    .filter(x=>x.invoiceId===invoice.id&&x.status==='verified')
+    .sort((a,b)=>String(b.verifiedAt||b.createdAt).localeCompare(String(a.verifiedAt||a.createdAt)))[0];
+  if(found)return found;
+  if(Number(invoice.paidAmount||0)>0){
+    return {id:invoice.id,invoiceId:invoice.id,amount:Number(invoice.paidAmount),currency:invoice.currency||'NGN',method:'bank_transfer',reference:invoice.invoiceNo||'VERIFIED',status:'verified',verifiedAt:invoice.updatedAt||invoice.issuedAt||new Date().toISOString()};
+  }
+  return null;
+}
+function receiptNoFor(invoice,payment){
+  return 'RCT-'+String(payment?.id||invoice?.id||'000000').replace(/[^a-z0-9]/gi,'').slice(0,8).toUpperCase();
+}
 function receiptDocumentTitle(i,payment){
   const p=projectById(i.projectId);
-  const receiptNo='RCT-'+String(payment?.id||'').slice(0,8).toUpperCase();
+  const receiptNo=receiptNoFor(i,payment);
   const client=i.clientName||p?.clientName||'Client';
   return `${receiptNo} — ${client}`;
 }
 function invoiceDoc(i,receipt=false,payment=null){
-  const p=projectById(i.projectId),amount=receipt?Number(payment?.amount||0):Number(i.amount||0),currency=i.currency||payment?.currency||'NGN';
-  const status=receipt?'<p><strong>PAYMENT VERIFIED</strong></p>':'';
+  const p=projectById(i.projectId),bd=invoiceBreakdown(i,p),currency=i.currency||payment?.currency||bd.currency||'NGN';
+  const paidNow=receipt?Number(payment?.amount||i.paidAmount||0):bd.total;
+  const status=receipt?'<p><strong>OFFICIAL PAYMENT RECEIPT · PAYMENT VERIFIED</strong></p>':'';
   const account=receipt?null:invoicePaymentDetails(i.paymentDetails);
   const paymentInstructions=receipt?'':`<h3>Payment details</h3><div class="box"><strong>Account name:</strong> ${esc(account.accountName)}<br><strong>Bank:</strong> ${esc(account.bank)}<br><strong>Account number:</strong> ${esc(account.accountNumber)}<br><strong>Phone number:</strong> ${esc(account.phone)}</div>`;
+  const itemRows=bd.items.map(x=>`<tr><td>${esc(x.description)}</td><td>${x.qty}</td><td>${fmt(x.unitPrice,currency)}</td><td><strong>${fmt(x.total,currency)}</strong></td></tr>`).join('');
+  const summaryLines=[
+    `<strong>Subtotal:</strong> ${fmt(bd.subtotal,currency)}`,
+    bd.discount>0?`<strong>Discount:</strong> -${fmt(bd.discount,currency)}`:'',
+    bd.taxRate>0?`<strong>Tax (${bd.taxRate}%):</strong> ${fmt(bd.taxAmount,currency)}`:'',
+    `<strong>Invoice total:</strong> ${fmt(bd.total,currency)}`,
+  ].filter(Boolean).join('<br>');
   const detail=receipt
-    ?`<div class="box"><strong>Payment method:</strong> ${esc(String(payment?.method||'—').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()))}<br><strong>Reference:</strong> ${esc(payment?.reference||'—')}<br><strong>Remaining balance:</strong> ${fmt(i.balance||0,currency)}</div>`
-    :`<div class="box"><strong>Balance due:</strong> ${fmt(i.balance??i.amount,currency)}<br><strong>Due:</strong> ${esc(i.dueDate||'As agreed')}</div>`;
-  return `${status}<div class="box"><strong>${receipt?'Receipt':'Invoice'} No.</strong> ${esc(receipt?('RCT-'+String(payment?.id||'').slice(0,8).toUpperCase()):(i.invoiceNo||i.id))}<br><strong>Client:</strong> ${esc(i.clientName||p?.clientName||'Client')}<br><strong>Project:</strong> ${esc(p?.name||'—')}<br><strong>Date:</strong> ${dateLabel(receipt?(payment?.verifiedAt||payment?.createdAt):(i.issuedAt||i.createdAt))}</div><table><tr><th>Description</th><th>Amount</th></tr><tr><td>${esc(receipt?'Verified payment received':(i.milestoneLabel||p?.scopeLabel||p?.name||'Professional services'))}</td><td><strong>${fmt(amount,currency)}</strong></td></tr></table><p class="total">${receipt?'Amount received':'Total'}: <strong>${fmt(amount,currency)}</strong></p>${detail}${paymentInstructions}`;
+    ?`<div class="box">${summaryLines}<br><strong>Payment method:</strong> ${esc(String(payment?.method||'Bank Transfer').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()))}<br><strong>Reference:</strong> ${esc(payment?.reference||'—')}<br><strong>Remaining balance:</strong> ${fmt(i.balance??bd.balance,currency)}</div>`
+    :`<div class="box">${summaryLines}<br><strong>Balance due:</strong> ${fmt(i.balance??bd.total,currency)}<br><strong>Due:</strong> ${esc(i.dueDate||'As agreed')}</div>`;
+  const noteBlock=i.notes?`<p><strong>Notes:</strong> ${esc(i.notes)}</p>`:'';
+  return `${status}<div class="box"><strong>${receipt?'Receipt':'Invoice'} No.</strong> ${esc(receipt?receiptNoFor(i,payment):(i.invoiceNo||i.id))}<br>${receipt?`<strong>Invoice Ref:</strong> ${esc(i.invoiceNo||i.id)}<br>`:''}<strong>Client:</strong> ${esc(i.clientName||p?.clientName||'Client')}<br><strong>Project:</strong> ${esc(p?.name||'—')}<br><strong>Date:</strong> ${dateLabel(receipt?(payment?.verifiedAt||payment?.createdAt):(i.issuedAt||i.createdAt))}</div><table><tr><th>Item / Deliverable</th><th>Qty</th><th>Unit Price</th><th>Amount</th></tr>${itemRows}</table><p class="total">${receipt?'Amount received':'Total'}: <strong>${fmt(paidNow,currency)}</strong></p>${detail}${noteBlock}${paymentInstructions}`;
 }
 function contractDoc(c){const p=projectById(c.projectId),ms=c.milestones||[];return `<div class="box"><strong>Client:</strong> ${esc(p?.clientName||'Client')}<br><strong>Project:</strong> ${esc(p?.name||'—')}<br><strong>Status:</strong> ${esc(c.status||'draft')}<br><strong>Contract value:</strong> ${fmt(c.value,c.currency||'NGN')}</div><h3>Scope & terms</h3><p>${esc(c.terms||'No terms summary recorded.').replaceAll('\n','<br>')}</p>${ms.length?`<h3>Payment milestones</h3><table><tr><th>Milestone</th><th>Amount</th></tr>${ms.map(m=>`<tr><td>${esc(m.label||'Milestone')}</td><td>${fmt(m.amount,c.currency||'NGN')}</td></tr>`).join('')}</table>`:''}${c.documentUrl?`<p><strong>Attached signed agreement:</strong> ${esc(c.documentUrl)}</p>`:''}`;}
 async function shareInvoice(i){return shareDocumentPdf(i.invoiceNo||'Invoice',invoiceDoc(i));}
@@ -681,7 +789,7 @@ function financeView(){
   return shell(`<div class="page-heading"><div><span class="eyebrow">Commercial control</span><h2>Finance</h2><p>One financial source of truth: agreed project value, issued receivables, verified payments and recorded expenses. Drafts stay private and editable.</p></div><div class="button-row"><select data-finance-period><option value="month" ${state.financePeriod==='month'?'selected':''}>This month</option><option value="quarter" ${state.financePeriod==='quarter'?'selected':''}>This quarter</option><option value="year" ${state.financePeriod==='year'?'selected':''}>This year</option><option value="all" ${state.financePeriod==='all'?'selected':''}>All time</option></select><button class="secondary-button" data-route="contracts">Contracts</button><button class="glass-button" data-action="finance-report">Report / PDF</button><button class="glass-button" data-action="finance-csv">Export CSV</button>${canDraftCommercial()?'<button class="primary-button liquid-action" data-action="new-invoice">+ Draft invoice</button>':''}${canVerifyPayments()?'<button class="secondary-button" data-action="new-expense">+ Expense</button>':''}</div></div><div class="metrics">${metric('Contracted / agreed',fmt(contracted),'Project value')}${metric('Issued invoices',fmt(invoiced),'Receivable source')}${metric('Outstanding',fmt(outstanding),'Issued balances')}${metric('Recorded expenses',fmt(recordedExpenses),'Voids excluded')}</div>${canVerifyPayments()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Verification queue</span><h3>Payments waiting for confirmation</h3></div><span class="count-badge">${pending.length}</span></div>${pending.length?`<div class="payment-list">${pending.map(paymentCard).join('')}</div>`:'<div class="empty-state">No payments waiting for verification.</div>'}</section>`:''}<section class="panel"><div class="panel-head"><div><span class="eyebrow">Invoices</span><h3>Drafts & receivables</h3></div><span class="count-badge">${drafts.length} draft</span></div>${invoiceList(inv)}</section>${canVerifyPayments()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Studio spending</span><h3>Expenses</h3><p>Draft expenses can be corrected. Recorded expenses remain history and are voided rather than silently erased.</p></div><button data-action="new-expense">+ Expense</button></div>${expenseList(expenses)}</section>`:''}<div class="metrics secondary-metrics">${metric('Verified received',fmt(verified),'Confirmed funds')}${metric('Payments pending',pending.length,'Awaiting verification')}${metric('Private invoice drafts',drafts.length,'Not receivable')}${metric('Net after recorded expenses',fmt(verified-recordedExpenses),'Operational view')}</div>`);
 }
 function paymentCard(p){const inv=state.workspace.invoices.find(i=>i.id===p.invoiceId);return `<article class="payment-card"><div><strong>${fmt(p.amount,p.currency||'NGN')}</strong><small>${esc(p.method||'bank transfer')} · ${esc(p.reference||'No reference')}</small></div><div><span>${inv?esc(inv.invoiceNo):'Project payment'}</span><small>${dateLabel(p.createdAt)}</small></div>${canVerifyPayments()?`<button class="primary-button compact" data-verify-payment="${p.id}">Verify payment</button>`:'<span class="status-chip amber">Awaiting finance</span>'}</article>`;}
-function invoiceList(rows){return rows.length?`<div class="invoice-table"><div class="invoice-head"><span>Invoice</span><span>Client</span><span>Total</span><span>Balance</span><span>Status</span><span>Actions</span></div>${rows.map(i=>{const p=projectById(i.projectId),draft=i.status==='draft',receivable=isReceivableInvoice(i),canDraft=canDraftProjectCommercial(p),finalizer=canFinalizeCommercial(),paid=Number(i.paidAmount||0)>0||['paid','partially_paid'].includes(i.status),pending=state.workspace.payments.some(x=>x.invoiceId===i.id&&x.status==='pending_verification');let actions='';if(draft)actions=`<div class="invoice-actions">${canDraft?`<button data-edit-invoice="${i.id}">Edit</button>`:''}${finalizer?`<button data-issue-invoice="${i.id}">Issue</button><button class="danger" data-delete-draft-invoice="${i.id}">Delete draft</button>`:''}</div>`;else if(['void','superseded','cancelled'].includes(i.status))actions='<span class="history-label">Historical</span>';else{const commercial=finalizer&&!paid?`<button data-revise-invoice="${i.id}">Revise</button><button class="danger" data-void-invoice="${i.id}">Void</button>`:'';const docs=`<button data-print-invoice="${i.id}">PDF</button><button data-share-invoice="${i.id}">Share</button>${paid?`<button data-receipt-invoice="${i.id}">Receipt</button>`:''}`;const payment=i.status==='paid'?'<span class="history-label">Paid in full</span>':pending?'<span class="history-label">Payment awaiting verification</span>':`<button data-submit-payment="${i.id}">Record payment</button>`;actions=`<div class="invoice-actions">${commercial}${payment}${docs}</div>`;}return `<div class="invoice-row"><span data-label="Invoice"><strong>${esc(i.invoiceNo||'Invoice')}</strong><small>${draft?(i.revisesInvoiceId?'Revision draft · not sent':'Draft · not sent'):dateLabel(i.issuedAt||i.createdAt)}</small></span><span data-label="Client">${esc(i.clientName||'Client')}</span><span data-label="Total">${fmt(i.amount,i.currency||'NGN')}</span><span data-label="Balance">${fmt(receivable?i.balance:0,i.currency||'NGN')}</span><span data-label="Status" class="status-chip ${i.status==='paid'?'mint':draft?'muted':['void','superseded'].includes(i.status)?'muted':'amber'}">${esc((i.status||'draft').replaceAll('_',' '))}</span><span data-label="Actions">${actions}</span></div>`;}).join('')}</div>`:'<div class="empty-state">No invoices yet.</div>';}
+function invoiceList(rows){return rows.length?`<div class="invoice-table"><div class="invoice-head"><span>Invoice</span><span>Client</span><span>Total</span><span>Balance</span><span>Status</span><span>Actions</span></div>${rows.map(i=>{const p=projectById(i.projectId),draft=i.status==='draft',receivable=isReceivableInvoice(i),canDraft=canDraftProjectCommercial(p),finalizer=canFinalizeCommercial(),paid=Number(i.paidAmount||0)>0||['paid','partially_paid'].includes(i.status),pending=state.workspace.payments.some(x=>x.invoiceId===i.id&&x.status==='pending_verification'),itemCount=Array.isArray(i.lineItems)?i.lineItems.length:0;let actions='';if(draft)actions=`<div class="invoice-actions">${canDraft?`<button data-edit-invoice="${i.id}">Edit</button>`:''}${finalizer?`<button data-issue-invoice="${i.id}">Issue</button><button class="danger" data-delete-draft-invoice="${i.id}">Delete draft</button>`:''}</div>`;else if(['void','superseded','cancelled'].includes(i.status))actions='<span class="history-label">Historical</span>';else{const commercial=finalizer&&!paid?`<button data-revise-invoice="${i.id}">Revise</button><button class="danger" data-void-invoice="${i.id}">Void</button>`:'';const docs=`<button data-print-invoice="${i.id}">PDF</button><button data-share-invoice="${i.id}">Share</button>${paid?`<button class="receipt-action-btn" data-receipt-invoice="${i.id}">Receipt & Email</button>`:''}`;const payment=i.status==='paid'?'<span class="history-label">Paid in full</span>':pending?'<span class="history-label">Payment awaiting verification</span>':`<button data-submit-payment="${i.id}">Record payment</button>`;actions=`<div class="invoice-actions">${commercial}${payment}${docs}</div>`;}return `<div class="invoice-row"><span data-label="Invoice"><strong>${esc(i.invoiceNo||'Invoice')}</strong><small>${draft?(i.revisesInvoiceId?'Revision draft · not sent':'Draft · not sent'):dateLabel(i.issuedAt||i.createdAt)}${itemCount?` · ${itemCount} item${itemCount===1?'':'s'}`:''}${i.receiptSentAt?' · Receipt emailed':''}</small></span><span data-label="Client">${esc(i.clientName||'Client')}</span><span data-label="Total">${fmt(i.amount,i.currency||'NGN')}</span><span data-label="Balance">${fmt(receivable?i.balance:0,i.currency||'NGN')}</span><span data-label="Status" class="status-chip ${i.status==='paid'?'mint':draft?'muted':['void','superseded'].includes(i.status)?'muted':'amber'}">${esc((i.status||'draft').replaceAll('_',' '))}</span><span data-label="Actions">${actions}</span></div>`;}).join('')}</div>`:'<div class="empty-state">No invoices yet.</div>';}
 function servicesView(){const cats=currentCategories(),rows=currentServices();const workflows=state.workspace.standards?.length?state.workspace.standards:Object.values(workflowTemplates);return shell(`<div class="page-heading"><div><span class="eyebrow">Service catalogue & standards</span><h2>Services & Workflows</h2><p>Create, edit, duplicate, archive and safely delete configurable studio services and workflow standards.</p></div>${state.servicesTab==='services'?`<div class="button-row"><button class="glass-button" data-action="add-category">+ Category</button><button class="glass-button" data-action="service-list">Create service list</button><button class="primary-button" data-action="add-service">+ Service</button></div>`:`<button class="primary-button" data-action="add-workflow">+ Workflow</button>`}</div><div class="template-tabs"><button class="${state.servicesTab==='services'?'active':''}" data-services-tab="services">Services & Pricing</button><button class="${state.servicesTab==='workflows'?'active':''}" data-services-tab="workflows">Workflow Standards</button></div>${state.servicesTab==='services'?`<div class="category-admin-strip">${cats.map(c=>`<div><button class="${state.serviceFilter===c.id?'active':''}" data-service-filter="${c.id}">${esc(c.name)}</button>${state.workspace.categories.length?`<button class="tiny-action" data-edit-category="${c.id}">Edit</button><button class="tiny-action danger" data-delete-category="${c.id}">×</button>`:''}</div>`).join('')}<button class="${state.serviceFilter==='all'?'active':''}" data-service-filter="all">All</button></div><div class="service-admin-grid">${rows.filter(s=>state.serviceFilter==='all'||s.categoryId===state.serviceFilter).map(serviceAdminCard).join('')||'<div class="empty-state large">No services in this category.</div>'}</div>`:`<div class="workflow-grid">${workflows.map(workflowCard).join('')}</div>`}`);}
 function workflowCard(w){const steps=(w.steps||[]).map(x=>Array.isArray(x)?{label:x[1]}:x);return `<article class="workflow-card ${w.active===false?'archived-card':''}"><span class="status-chip ${w.active===false?'muted':'mint'}">${w.active===false?'Archived':'Standard process'}</span><h3>${esc(w.name||w.id||'Workflow')}</h3><p>${steps.length} step${steps.length===1?'':'s'}</p><ol>${steps.slice(0,5).map(x=>`<li>${esc(x.label||'Step')}</li>`).join('')}${steps.length>5?`<li>+ ${steps.length-5} more</li>`:''}</ol><div class="card-actions"><button data-edit-workflow="${esc(w.id)}">Edit</button><button data-archive-workflow="${esc(w.id)}">${w.active===false?'Restore':'Archive'}</button>${state.workspace.standards?.length?`<button class="danger" data-delete-workflow="${esc(w.id)}">Delete</button>`:''}</div></article>`;}
 function currentCategories(){return state.workspace.categories.length?state.workspace.categories:starterCategories;}
@@ -953,7 +1061,213 @@ function handoverLinkModal(p){
     </form>`;
 }
 
-function renderRoute(){if(state.handoverProjectId)return clientHandoverPortal(state.handoverProjectId);if(!state.authReady)return loading();if(!state.authUser||state.authUser.isAnonymous){if(state.route==='login')return authView();return publicLanding();}if(!state.profile){if(state.profileLoadError)return shell(`<div class="center-state"><span class="eyebrow">Connection problem</span><h2>StudioDesk database is unavailable.</h2><p>Your login is still recognized, but StudioDesk could not reach Firestore to load your profile. Nothing has been deleted. Check your connection and retry.</p><button data-action="reload-app" class="primary-button">Retry connection</button><button data-action="signout" class="text-button">Sign out</button></div>`);return shell(`<div class="center-state"><h2>Profile not found</h2><p>This login exists in Firebase Authentication but has no StudioDesk user profile yet.</p><button data-action="create-self-profile" class="primary-button">Create pending profile</button><button data-action="signout" class="text-button">Sign out</button></div>`);}if(state.profile.status!=='active'&&!hasActualRole('owner'))return pendingView();if(actualRole()==='client')return shell(`<div class="center-state"><h2>Client access is paused</h2><p>Please contact Wiscode Studio by email or WhatsApp.</p><button data-action="signout" class="secondary-button">Sign out</button></div>`);if(!routeAllowed(state.route))return accessDeniedView();switch(state.route){case'dashboard':return dashboard();case'projects':return projectsView();case'tasks':return tasksView();case'clients':return clientsView();case'team':return teamView();case'finance':return effectiveRole()==='client'?clientBillingView():financeView();case'services':return servicesView();case'packages':return packagesView();case'contracts':return contractsView();case'portfolio':return portfolioView();case'reviews':return reviewsView();case'settings':return settingsView();default:return dashboard();}}
+function receiptEmailPayload(invoice,payment,{recipientEmail='',personalNote=''}={}){
+  const p=projectById(invoice.projectId)||state.receiptBundleData?.project||null;
+  const client=clientById(invoice.clientId)||null;
+  const to=String(recipientEmail||invoice.receiptSentTo||client?.email||'').trim();
+  const bd=invoiceBreakdown(invoice,p);
+  const currency=invoice.currency||payment?.currency||bd.currency||'NGN';
+  const receiptNo=receiptNoFor(invoice,payment);
+  const shareUrl=receiptUrlFor(invoice.id);
+  const brand=state.settings?.brandName||'Wiscode Studio';
+  const company=state.settings?.registeredCompanyName||'Wiscode Innovations Limited';
+  const paidAmt=Number(payment?.amount||invoice.paidAmount||bd.total);
+  const method=String(payment?.method||'Bank Transfer').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+  const itemLines=bd.items.map((x,idx)=>`  ${idx+1}. ${x.description} (Qty ${x.qty} × ${fmt(x.unitPrice,currency)}) — ${fmt(x.total,currency)}`).join('\n');
+  const subject=`Official Payment Receipt ${receiptNo} — ${p?.name||invoice.milestoneLabel||invoice.invoiceNo} (${brand})`;
+  const bodyLines=[
+    `Dear ${invoice.clientName||client?.name||'Valued Client'},`,
+    '',
+    personalNote?personalNote:`Thank you for your payment. Please find your official verified payment receipt from ${brand} below.`,
+    '',
+    `RECEIPT NO.: ${receiptNo}`,
+    `INVOICE REF: ${invoice.invoiceNo||invoice.id}`,
+    `PROJECT: ${p?.name||'Creative Production'}`,
+    `DATE VERIFIED: ${dateLabel(payment?.verifiedAt||payment?.createdAt||invoice.issuedAt)}`,
+    '',
+    'ORDERED ITEMS BREAKDOWN:',
+    itemLines,
+    '',
+    `Subtotal: ${fmt(bd.subtotal,currency)}`,
+    bd.discount>0?`Discount: -${fmt(bd.discount,currency)}`:null,
+    bd.taxRate>0?`Tax (${bd.taxRate}%): ${fmt(bd.taxAmount,currency)}`:null,
+    `Invoice Total: ${fmt(bd.total,currency)}`,
+    `VERIFIED AMOUNT PAID: ${fmt(paidAmt,currency)}`,
+    `Remaining Balance: ${fmt(invoice.balance??bd.balance,currency)}`,
+    `Payment Method: ${method}${payment?.reference?` · Ref: ${payment.reference}`:''}`,
+    '',
+    `VIEW & DOWNLOAD PREMIUM RECEIPT ONLINE:`,
+    shareUrl,
+    '',
+    `Warm regards,`,
+    `${brand}`,
+    `${company}`,
+  ].filter(line=>line!==null).join('\n');
+  const mailtoHref=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines)}`;
+  const gmailHref=`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines)}`;
+  return {to,subject,body:bodyLines,mailtoHref,gmailHref,receiptNo,shareUrl};
+}
+
+function premiumReceiptSheetMarkup(invoice,payment,projectOverride=null){
+  const p=projectOverride||projectById(invoice.projectId);
+  const client=clientById(invoice.clientId);
+  const bd=invoiceBreakdown(invoice,p);
+  const currency=invoice.currency||payment?.currency||bd.currency||'NGN';
+  const receiptNo=receiptNoFor(invoice,payment);
+  const paidAmt=Number(payment?.amount||invoice.paidAmount||bd.total);
+  const method=String(payment?.method||'Bank Transfer').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+  const verifiedDate=dateLabel(payment?.verifiedAt||payment?.createdAt||invoice.issuedAt);
+  const brand=state.settings?.brandName||'Wiscode Studio';
+  const company=state.settings?.registeredCompanyName||'Wiscode Innovations Limited';
+  const regNo=state.settings?.registrationNumber||'';
+  return `
+    <article class="receipt-sheet">
+      <div class="receipt-sheet-top">
+        <div class="receipt-brand">
+          <div class="receipt-logo-box"><img src="./assets/studiodesk-mark.png" alt="${esc(brand)}" /></div>
+          <div>
+            <span class="receipt-kicker">${esc(brand)} · OFFICIAL RECEIPT</span>
+            <h2 class="receipt-no">${esc(receiptNo)}</h2>
+          </div>
+        </div>
+        <div class="receipt-verified-badge">
+          <span class="receipt-verified-dot" aria-hidden="true"></span>
+          <span>PAYMENT VERIFIED</span>
+        </div>
+      </div>
+
+      <div class="receipt-meta-grid">
+        <div class="receipt-meta-cell">
+          <span>BILLED TO</span>
+          <strong>${esc(invoice.clientName||client?.name||'Valued Client')}</strong>
+          <small>${esc(client?.email||invoice.receiptSentTo||'Client Vault Account')}</small>
+        </div>
+        <div class="receipt-meta-cell">
+          <span>PROJECT</span>
+          <strong>${esc(p?.name||invoice.milestoneLabel||'Creative Engagement')}</strong>
+          <small>Invoice ${esc(invoice.invoiceNo||invoice.id)}</small>
+        </div>
+        <div class="receipt-meta-cell">
+          <span>VERIFIED DATE</span>
+          <strong>${esc(verifiedDate)}</strong>
+          <small>${esc(method)}${payment?.reference?` · ${esc(payment.reference)}`:''}</small>
+        </div>
+      </div>
+
+      <div class="receipt-items-wrap">
+        <div class="receipt-section-label">
+          <span>ORDERED ITEMS BREAKDOWN</span>
+          <span>${bd.items.length} LINE ITEM${bd.items.length===1?'':'S'}</span>
+        </div>
+        <div class="receipt-items-table">
+          <div class="receipt-items-head">
+            <span>ITEM / DELIVERABLE</span>
+            <span>QTY</span>
+            <span>UNIT PRICE</span>
+            <span>LINE TOTAL</span>
+          </div>
+          ${bd.items.map(item=>`
+            <div class="receipt-items-row">
+              <span class="receipt-item-name">${esc(item.description)}</span>
+              <span class="receipt-mono">${item.qty}</span>
+              <span class="receipt-mono">${fmt(item.unitPrice,currency)}</span>
+              <span class="receipt-mono receipt-item-total">${fmt(item.total,currency)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="receipt-summary-grid">
+        <div class="receipt-payment-note">
+          <span>SETTLEMENT RECORD</span>
+          <p>${esc(invoice.notes||`Payment confirmed and applied to ${invoice.invoiceNo||'invoice'}. Thank you for partnering with ${brand}.`)}</p>
+        </div>
+        <div class="receipt-totals-box">
+          <div class="receipt-total-line"><span>Subtotal</span><strong class="receipt-mono">${fmt(bd.subtotal,currency)}</strong></div>
+          ${bd.discount>0?`<div class="receipt-total-line"><span>Discount</span><strong class="receipt-mono">-${fmt(bd.discount,currency)}</strong></div>`:''}
+          ${bd.taxRate>0?`<div class="receipt-total-line"><span>Tax (${bd.taxRate}%)</span><strong class="receipt-mono">${fmt(bd.taxAmount,currency)}</strong></div>`:''}
+          <div class="receipt-total-line"><span>Invoice Total</span><strong class="receipt-mono">${fmt(bd.total,currency)}</strong></div>
+          <div class="receipt-total-line paid-highlight"><span>Amount Paid</span><strong class="receipt-mono">${fmt(paidAmt,currency)}</strong></div>
+          <div class="receipt-total-line"><span>Remaining Balance</span><strong class="receipt-mono">${fmt(invoice.balance??bd.balance,currency)}</strong></div>
+        </div>
+      </div>
+
+      <div class="receipt-sheet-foot">
+        <span>${esc(company)}${regNo?` · RC ${esc(regNo)}`:''}</span>
+        <span>VERIFIED ELECTRONIC RECEIPT · ${esc(invoice.invoiceNo||invoice.id)}</span>
+      </div>
+    </article>
+  `;
+}
+
+function receiptShareModal(invoice,payment){
+  const emailData=receiptEmailPayload(invoice,payment);
+  return `${modalHead('OFFICIAL RECEIPT & CLIENT DELIVERY',emailData.receiptNo,'Review the luxury itemized receipt, share the dedicated client link, or dispatch directly to the client’s email.')}
+    ${premiumReceiptSheetMarkup(invoice,payment)}
+    <div class="receipt-email-panel" data-receipt-email-panel="${esc(invoice.id)}">
+      <div class="receipt-email-head">
+        <div>
+          <span class="eyebrow">SEND RECEIPT VIA CLIENT EMAIL</span>
+          <p class="drive-upload-copy">Pre-filled with the client’s email, itemized order list, verified payment summary, and shareable receipt portal link.</p>
+        </div>
+        ${invoice.receiptSentAt?`<span class="drive-synced-tag">EMAILED TO ${esc(invoice.receiptSentTo||'CLIENT')}</span>`:''}
+      </div>
+      <div class="form-grid two">
+        <label>Client Email Address
+          <input type="email" id="receipt-client-email" value="${esc(emailData.to)}" placeholder="client@company.com" />
+        </label>
+        <label>Shareable Client Receipt Link
+          <div class="handover-url-row">
+            <input type="text" id="receipt-share-url" readonly value="${esc(emailData.shareUrl)}" />
+            <button type="button" class="secondary-button compact" data-copy-receipt-url="${esc(emailData.shareUrl)}">Copy Link</button>
+          </div>
+        </label>
+      </div>
+      <label class="receipt-note-label">Optional Personal Note in Email
+        <input type="text" id="receipt-email-note" placeholder="Thank you for your prompt payment — attached is your official receipt." />
+      </label>
+      <div class="receipt-action-bar">
+        <a id="receipt-mailto-btn" class="primary-button" href="${esc(emailData.mailtoHref)}" data-send-receipt-email="${esc(invoice.id)}">Send Receipt to Client Mail ↗</a>
+        <a id="receipt-gmail-btn" class="secondary-button" href="${esc(emailData.gmailHref)}" target="_blank" rel="noopener noreferrer" data-send-receipt-email="${esc(invoice.id)}">Open in Gmail ↗</a>
+        <button type="button" class="secondary-button" data-copy-receipt-email="${esc(invoice.id)}">Copy Email Text</button>
+        <button type="button" class="secondary-button" data-download-receipt-pdf="${esc(invoice.id)}">Download PDF</button>
+        <button type="button" class="secondary-button" data-preview-receipt-portal="${esc(invoice.id)}">Preview Shared Page ↗</button>
+      </div>
+    </div>
+  `;
+}
+
+function clientReceiptPortal(invoiceId){
+  document.documentElement.dataset.theme='dark';
+  const localInv=(state.workspace.invoices||[]).find(x=>x.id===invoiceId)||null;
+  const inv=localInv||state.receiptBundleData?.invoice||null;
+  const pay=localInv?latestVerifiedPaymentFor(localInv):(state.receiptBundleData?.payment||null);
+  const proj=localInv?projectById(localInv.projectId):(state.receiptBundleData?.project||null);
+  if(state.receiptLoading&&!inv){
+    return `<div class="handover-portal receipt-portal"><div class="receipt-portal-shell"><article class="handover-card"><div class="handover-logo-frame"><img src="./assets/studiodesk-mark.png" alt="Wiscode Studio" /></div><span class="handover-kicker">WISCODE STUDIO · OFFICIAL RECEIPT</span><h1 class="handover-project-title">Loading Verified Receipt</h1><p class="handover-thankyou">Retrieving your itemized payment receipt…</p><div class="loader"><span></span></div></article></div></div>`;
+  }
+  if(!inv){
+    return `<div class="handover-portal receipt-portal"><div class="receipt-portal-shell"><article class="handover-card"><div class="handover-logo-frame"><img src="./assets/studiodesk-mark.png" alt="Wiscode Studio" /></div><span class="handover-kicker">WISCODE STUDIO · OFFICIAL RECEIPT</span><h1 class="handover-project-title">Receipt Unavailable</h1><p class="handover-thankyou">This receipt link could not be matched to a verified invoice record. Contact Wiscode Studio if you need a fresh copy.</p>${BYPASS_AUTH_FOR_UI_PREVIEW?'<button class="handover-return-btn" data-action="exit-receipt">← Return to StudioDesk</button>':''}</article></div></div>`;
+  }
+  return `
+    <div class="handover-portal receipt-portal">
+      <div class="receipt-portal-shell">
+        ${premiumReceiptSheetMarkup(inv,pay,proj)}
+        <div class="receipt-portal-actions">
+          <button type="button" class="handover-download-btn" data-download-receipt-pdf="${esc(inv.id)}">Download Official PDF Receipt <span aria-hidden="true">↓</span></button>
+          <button type="button" class="secondary-button receipt-print-btn" data-action="print-receipt-portal">Print Receipt</button>
+        </div>
+        <footer class="handover-footer">
+          <span>${esc(state.settings?.registeredCompanyName||'Wiscode Innovations Limited')}</span>
+          ${BYPASS_AUTH_FOR_UI_PREVIEW?'<button class="handover-return-btn" type="button" data-action="exit-receipt">← Return to StudioDesk</button>':''}
+        </footer>
+      </div>
+      ${toastView()}
+    </div>
+  `;
+}
+
+function renderRoute(){if(state.handoverProjectId)return clientHandoverPortal(state.handoverProjectId);if(state.receiptInvoiceId)return clientReceiptPortal(state.receiptInvoiceId);if(!state.authReady)return loading();if(!state.authUser||state.authUser.isAnonymous){if(state.route==='login')return authView();return publicLanding();}if(!state.profile){if(state.profileLoadError)return shell(`<div class="center-state"><span class="eyebrow">Connection problem</span><h2>StudioDesk database is unavailable.</h2><p>Your login is still recognized, but StudioDesk could not reach Firestore to load your profile. Nothing has been deleted. Check your connection and retry.</p><button data-action="reload-app" class="primary-button">Retry connection</button><button data-action="signout" class="text-button">Sign out</button></div>`);return shell(`<div class="center-state"><h2>Profile not found</h2><p>This login exists in Firebase Authentication but has no StudioDesk user profile yet.</p><button data-action="create-self-profile" class="primary-button">Create pending profile</button><button data-action="signout" class="text-button">Sign out</button></div>`);}if(state.profile.status!=='active'&&!hasActualRole('owner'))return pendingView();if(actualRole()==='client')return shell(`<div class="center-state"><h2>Client access is paused</h2><p>Please contact Wiscode Studio by email or WhatsApp.</p><button data-action="signout" class="secondary-button">Sign out</button></div>`);if(!routeAllowed(state.route))return accessDeniedView();switch(state.route){case'dashboard':return dashboard();case'projects':return projectsView();case'tasks':return tasksView();case'clients':return clientsView();case'team':return teamView();case'finance':return effectiveRole()==='client'?clientBillingView():financeView();case'services':return servicesView();case'packages':return packagesView();case'contracts':return contractsView();case'portfolio':return portfolioView();case'reviews':return reviewsView();case'settings':return settingsView();default:return dashboard();}}
 function loading(){return `<div class="loading-stage">${logo('large')}<h1>StudioDesk</h1><p>Opening your workspace…</p><div class="loader"><span></span></div></div>`;}
 function render(){
   app.innerHTML=renderRoute();
@@ -962,7 +1276,7 @@ function render(){
   if(chartRoot&&typeof mountTaskTrendsChart==='function'){
     mountTaskTrendsChart(chartRoot,{tasks:state.workspace.tasks||[],projects:state.workspace.projects||[]});
   }
-  if(!state.handoverProjectId&&state.activeProjectId&&!state.modal&&effectiveRole()!=='client'){
+  if(!state.handoverProjectId&&!state.receiptInvoiceId&&state.activeProjectId&&!state.modal&&effectiveRole()!=='client'){
     const p=projectById(state.activeProjectId);
     if(p){app.insertAdjacentHTML('beforeend',projectDetail(p));bindModal();}
   }
@@ -1175,7 +1489,57 @@ Final balance | 50000">${esc(milestones)}</textarea>
 
 
 function serviceListModal(){const rows=currentServices().filter(x=>x.active!==false);return `${modalHead('Client document','Create service list / order form','Select services, adjust quantities and share a branded client-facing list.')}<form id="service-list-form" class="stack-form"><label>Client / recipient<input name="clientName" placeholder="Client or company"></label><div class="service-order-picker">${rows.map(x=>`<label class="service-order-row"><input type="checkbox" name="serviceIds" value="${x.id}"><span><strong>${esc(x.name)}</strong><small>${esc(x.description||'')}</small></span><b>${fmt(x.price||0,x.currency||'NGN')}</b></label>`).join('')}</div><label>Notes<textarea name="notes" placeholder="Validity, scope notes or next steps"></textarea></label><button class="primary-button">Preview / Share service list</button></form>`;}
-function invoiceModal(projectId='',invoice=null){const ps=projects().filter(canDraftProjectCommercial),editing=Boolean(invoice),account=invoicePaymentDetails(invoice?.paymentDetails);return `${modalHead('Finance',editing?'Edit draft invoice':'Create draft invoice',editing?'Drafts remain editable and private until sent.':'Creating an invoice does not change the project contract value.')}<form id="invoice-form" class="stack-form" data-invoice-id="${invoice?.id||''}"><label>Project<select name="projectId" required ${editing?'disabled':''}><option value="">Select project</option>${ps.map(p=>`<option value="${p.id}" ${(p.id===(invoice?.projectId||projectId))?'selected':''}>${esc(p.name)} · ${esc(p.clientName||'')}</option>`).join('')}</select>${editing?`<input type="hidden" name="projectId" value="${invoice.projectId}">`:''}</label><div class="form-grid two"><label>Amount<input type="number" name="amount" required min="0" value="${Number(invoice?.amount||0)}"></label><label>Currency<select name="currency"><option ${invoice?.currency==='NGN'?'selected':''}>NGN</option><option ${invoice?.currency==='USD'?'selected':''}>USD</option><option ${invoice?.currency==='GBP'?'selected':''}>GBP</option></select></label></div><label>Due date<input type="date" name="dueDate" value="${esc(invoice?.dueDate||'')}"></label><label>Purpose / milestone<input name="milestoneLabel" value="${esc(invoice?.milestoneLabel||'')}" placeholder="50% deposit, final balance, etc."></label><fieldset><legend>Payment account</legend><label>Account name<input name="accountName" required value="${esc(account.accountName)}"></label><label>Bank<input name="bank" required value="${esc(account.bank)}"></label><label>Account number<input name="accountNumber" required inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" value="${esc(account.accountNumber)}"></label><label>Phone number<input name="paymentPhone" type="tel" value="${esc(account.phone)}"></label></fieldset><label>Notes<textarea name="notes">${esc(invoice?.notes||'')}</textarea></label><button class="primary-button">${editing?'Save draft changes':'Save draft invoice'}</button></form>`;}
+function lineItemRowHtml(item={description:'',qty:1,unitPrice:0},currency='NGN'){
+  const qty=Math.max(1,Number(item.qty||1)),price=Math.max(0,Number(item.unitPrice||0));
+  return `<div class="line-item-row">
+    <input type="text" name="itemDesc" placeholder="Ordered item / deliverable" value="${esc(item.description||'')}" />
+    <input type="number" name="itemQty" min="1" step="1" value="${qty}" aria-label="Quantity" />
+    <input type="number" name="itemPrice" min="0" step="0.01" value="${price}" aria-label="Unit price" />
+    <span class="line-item-total">${fmt(qty*price,currency)}</span>
+    <button type="button" class="line-item-remove" data-remove-line-item aria-label="Remove item">×</button>
+  </div>`;
+}
+function invoiceModal(projectId='',invoice=null){
+  const ps=projects().filter(canDraftProjectCommercial),editing=Boolean(invoice),account=invoicePaymentDetails(invoice?.paymentDetails);
+  const currency=invoice?.currency||'NGN';
+  const catalogServices=(state.workspace.services?.length?state.workspace.services:(typeof starterServices!=='undefined'?starterServices:[])).filter(s=>s.active!==false);
+  const existingItems=normalizeLineItems(invoice?.lineItems);
+  const initialRows=existingItems.length?existingItems:[{description:invoice?.milestoneLabel||'',qty:1,unitPrice:Number(invoice?.amount||0)}];
+  const bd=invoice?invoiceBreakdown(invoice):{subtotal:0,discount:0,taxRate:0,taxAmount:0,total:0};
+  return `${modalHead('Finance',editing?'Edit draft invoice':'Create draft invoice',editing?'Drafts remain editable and private until sent.':'Add every item the client ordered for an itemized invoice and receipt breakdown.')}<form id="invoice-form" class="stack-form" data-invoice-id="${invoice?.id||''}">
+    <div class="form-grid two">
+      <label>Project<select name="projectId" required ${editing?'disabled':''}><option value="">Select project</option>${ps.map(p=>`<option value="${p.id}" ${(p.id===(invoice?.projectId||projectId))?'selected':''}>${esc(p.name)} · ${esc(p.clientName||'')}</option>`).join('')}</select>${editing?`<input type="hidden" name="projectId" value="${invoice.projectId}">`:''}</label>
+      <label>Currency<select name="currency" id="invoice-currency-select"><option ${currency==='NGN'?'selected':''}>NGN</option><option ${currency==='USD'?'selected':''}>USD</option><option ${currency==='GBP'?'selected':''}>GBP</option></select></label>
+    </div>
+    <fieldset class="line-items-fieldset">
+      <legend>Ordered Items Breakdown</legend>
+      <div class="line-items-toolbar">
+        ${catalogServices.length?`<select id="invoice-quick-service" aria-label="Add from service catalogue"><option value="">+ Quick-add from services…</option>${catalogServices.map(s=>`<option value="${esc(s.id)}" data-name="${esc(s.name)}" data-price="${Number(s.price||s.startingPrice||0)}">${esc(s.name)} (${fmt(s.price||s.startingPrice||0,currency)})</option>`).join('')}</select>`:'<span></span>'}
+        <button type="button" class="secondary-button compact" id="add-invoice-line-item">+ Add Item</button>
+      </div>
+      <div class="line-items-head"><span>Item / Deliverable</span><span>Qty</span><span>Unit Price</span><span>Total</span><span></span></div>
+      <div id="invoice-line-items" class="line-items-list">${initialRows.map(r=>lineItemRowHtml(r,currency)).join('')}</div>
+      <div class="form-grid two line-items-adjustments">
+        <label>Discount (${currency})<input type="number" name="discount" min="0" step="0.01" value="${Number(invoice?.discount||0)}"></label>
+        <label>Tax / VAT (%)<input type="number" name="taxRate" min="0" max="100" step="0.1" value="${Number(invoice?.taxRate||0)}"></label>
+      </div>
+      <div class="line-items-summary">
+        <div><span>Subtotal</span><strong id="invoice-calc-subtotal">${fmt(bd.subtotal,currency)}</strong></div>
+        <div><span>Discount</span><strong id="invoice-calc-discount">-${fmt(bd.discount,currency)}</strong></div>
+        <div><span>Tax</span><strong id="invoice-calc-tax">${fmt(bd.taxAmount,currency)}</strong></div>
+        <div class="grand-total"><span>Invoice Total</span><strong id="invoice-calc-total">${fmt(bd.total||Number(invoice?.amount||0),currency)}</strong></div>
+      </div>
+    </fieldset>
+    <div class="form-grid two">
+      <label>Total Amount (auto-calculated from items)<input type="number" name="amount" id="invoice-amount-input" required min="0" step="0.01" value="${Number(invoice?.amount||0)}"></label>
+      <label>Due date<input type="date" name="dueDate" value="${esc(invoice?.dueDate||'')}"></label>
+    </div>
+    <label>Purpose / milestone<input name="milestoneLabel" value="${esc(invoice?.milestoneLabel||'')}" placeholder="50% deposit, final balance, etc."></label>
+    <fieldset><legend>Payment account</legend><label>Account name<input name="accountName" required value="${esc(account.accountName)}"></label><label>Bank<input name="bank" required value="${esc(account.bank)}"></label><label>Account number<input name="accountNumber" required inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" value="${esc(account.accountNumber)}"></label><label>Phone number<input name="paymentPhone" type="tel" value="${esc(account.phone)}"></label></fieldset>
+    <label>Notes<textarea name="notes">${esc(invoice?.notes||'')}</textarea></label>
+    <button class="primary-button">${editing?'Save draft changes':'Save draft invoice'}</button>
+  </form>`;
+}
 function paymentModal(invoice){return `${modalHead('Payment','Record payment for verification')}<form id="payment-form" class="stack-form" data-invoice-id="${invoice.id}"><div class="info-box">${esc(invoice.invoiceNo)} · Balance ${fmt(invoice.balance,invoice.currency||'NGN')}</div><label>Amount received / claimed<input type="number" name="amount" required value="${Number(invoice.balance||0)}"></label><label>Method<select name="method"><option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="card_manual">Card / POS</option><option value="other">Other</option></select></label><label>Reference / narration<input name="reference"></label><label>Evidence / receipt URL<input name="evidenceUrl" placeholder="Drive link or image URL"></label><label>Notes<textarea name="notes"></textarea></label><button class="primary-button">Submit for verification</button></form>`;}
 function expenseModal(x=null){
   const ps=(state.workspace.projects||[]).filter(p=>!p.archived);
@@ -1228,12 +1592,15 @@ function bindShared(root=document){
   qa('[data-delete-package]').forEach(b=>b.onclick=()=>runAction(async()=>{const p=state.workspace.packages.find(x=>x.id===b.dataset.deletePackage);if(p&&confirm(`Delete template “${p.name}”?`)){await deletePackageTemplate(p.id);toast('Template deleted.');}},b));
 
   qa('[data-edit-invoice]').forEach(b=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.editInvoice);b.onclick=()=>inv&&openModal(invoiceModal(inv.projectId,inv));});
-  qa('[data-issue-invoice]').forEach(b=>b.onclick=()=>runAction(async()=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.issueInvoice);if(inv&&confirm(`Issue ${inv.invoiceNo} to the linked client portal? After issue, revise/void rather than silently editing it.`)){await issueInvoice(inv.id);toast('Invoice issued and client-visible.');}},b));
-  qa('[data-delete-draft-invoice]').forEach(b=>b.onclick=()=>runAction(async()=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.deleteDraftInvoice);if(inv&&confirm(`Delete unsent draft ${inv.invoiceNo}?`)){await deleteDraftInvoice(inv.id);toast('Draft invoice deleted.');}},b));
+  qa('[data-issue-invoice]').forEach(b=>b.onclick=()=>runAction(async()=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.issueInvoice);if(inv&&confirm(`Issue ${inv.invoiceNo} to the linked client portal? After issue, revise/void rather than silently editing it.`)){if(BYPASS_AUTH_FOR_UI_PREVIEW){state.workspace.invoices=state.workspace.invoices.map(x=>x.id===inv.id?{...x,status:'sent',clientVisible:true,issuedAt:new Date().toISOString().slice(0,10)}:x);render();}else{await issueInvoice(inv.id);}toast('Invoice issued and client-visible.');}},b));
+  qa('[data-delete-draft-invoice]').forEach(b=>b.onclick=()=>runAction(async()=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.deleteDraftInvoice);if(inv&&confirm(`Delete unsent draft ${inv.invoiceNo}?`)){if(BYPASS_AUTH_FOR_UI_PREVIEW){state.workspace.invoices=state.workspace.invoices.filter(x=>x.id!==inv.id);render();}else{await deleteDraftInvoice(inv.id);}toast('Draft invoice deleted.');}},b));
   qa('[data-void-invoice]').forEach(b=>b.onclick=()=>runAction(async()=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.voidInvoice);if(!inv)return;const reason=prompt(`Reason for voiding ${inv.invoiceNo}? This remains in history.`);if(!reason?.trim())return;await voidInvoice(inv.id,reason.trim());toast('Invoice voided and preserved in history.');},b));
   qa('[data-revise-invoice]').forEach(b=>b.onclick=()=>runAction(async()=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.reviseInvoice);if(inv&&confirm(`Create a revision draft for ${inv.invoiceNo}? The current invoice stays active until the revision is actually issued.`)){const r=await createInvoiceRevision(inv);toast(`Revision ${r.invoiceNo} created privately. Original invoice is still active.`);}},b));
   qa('[data-submit-payment]').forEach(b=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.submitPayment);b.onclick=()=>inv&&openModal(paymentModal(inv));});
-  qa('[data-verify-payment]').forEach(b=>b.onclick=()=>runAction(async()=>{const pay=state.workspace.payments.find(x=>x.id===b.dataset.verifyPayment),inv=state.workspace.invoices.find(i=>i.id===pay?.invoiceId);if(pay&&confirm(`Verify ${fmt(pay.amount,pay.currency||'NGN')} as received?`)){await verifyPayment(pay,inv);toast('Payment verified.');}},b));
+  qa('[data-verify-payment]').forEach(b=>b.onclick=()=>runAction(async()=>{const pay=state.workspace.payments.find(x=>x.id===b.dataset.verifyPayment),inv=state.workspace.invoices.find(i=>i.id===pay?.invoiceId);if(pay&&confirm(`Verify ${fmt(pay.amount,pay.currency||'NGN')} as received?`)){if(BYPASS_AUTH_FOR_UI_PREVIEW){const amt=Number(pay.amount||0);state.workspace.payments=state.workspace.payments.map(x=>x.id===pay.id?{...x,status:'verified',verifiedAt:new Date().toISOString().slice(0,10)}:x);if(inv){const nextPaid=Number(inv.paidAmount||0)+amt,nextBal=Math.max(0,Number(inv.amount||0)-nextPaid);state.workspace.invoices=state.workspace.invoices.map(x=>x.id===inv.id?{...x,paidAmount:nextPaid,balance:nextBal,status:nextBal<=0?'paid':'partially_paid'}:x);}render();}else{await verifyPayment(pay,inv);}toast('Payment verified. Receipt is now ready to share.');}},b));
+  qa('[data-print-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.printInvoice);if(i)openPrintDocument(i.invoiceNo||'Invoice',invoiceDoc(i));});
+  qa('[data-share-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.shareInvoice);if(i)shareInvoice(i);});
+  qa('[data-receipt-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.receiptInvoice),pay=latestVerifiedPaymentFor(i);if(i&&pay)openModal(receiptShareModal(i,pay));else toast('No verified payment found for this invoice.','error');});
 
   qa('[data-edit-expense]').forEach(b=>{const x=state.workspace.expenses.find(v=>v.id===b.dataset.editExpense);b.onclick=()=>x&&openModal(expenseModal(x));});
   qa('[data-record-expense]').forEach(b=>b.onclick=()=>runAction(async()=>{const x=state.workspace.expenses.find(v=>v.id===b.dataset.recordExpense);if(x&&confirm(`Record ${fmt(x.amount,x.currency||'NGN')} for “${x.item||'expense'}”? After recording, use Void for corrections.`)){await recordExpense(x.id);toast('Expense recorded in financial history.');}},b));
@@ -1288,8 +1655,104 @@ function bindForms(root=document){
   q('#invite-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget);await createWorkerInvite({email:fd.get('email'),requestedRole:fd.get('requestedRole')});state.modal='';toast('Invite record created. Share the portal link with the person.');render();},e.currentTarget.querySelector('button[type="submit"]')));
 
   q('#contract-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),id=e.currentTarget.dataset.contractId||null;const milestones=String(fd.get('milestonesText')||'').split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{const [label,amount]=line.split('|');return{label:label.trim(),amount:Number((amount||'0').trim())};});const data={projectId:fd.get('projectId'),title:fd.get('title'),value:Number(fd.get('value')||0),currency:fd.get('currency'),terms:fd.get('terms'),documentUrl:fd.get('documentUrl'),milestones,status:fd.get('status')};if(id)await updateContract(id,data);else await createContract(data);await updateProject(fd.get('projectId'),{contractValue:data.value});state.modal='';toast('Agreement saved.');render();},e.currentTarget.querySelector('button[type="submit"]')));
-  q('#invoice-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),p=projectById(fd.get('projectId')),id=e.currentTarget.dataset.invoiceId||'';if(!p)throw new Error('Choose a project.');const data={projectId:p.id,clientId:p.clientId,clientName:p.clientName,amount:Number(fd.get('amount')||0),currency:fd.get('currency'),dueDate:fd.get('dueDate'),milestoneLabel:fd.get('milestoneLabel'),notes:fd.get('notes'),paymentDetails:invoicePaymentDetails({accountName:fd.get('accountName'),bank:fd.get('bank'),accountNumber:fd.get('accountNumber'),phone:fd.get('paymentPhone')})};if(id)await updateInvoice(id,data);else await createInvoice(data);state.modal='';toast(id?'Draft invoice updated everywhere.':'Draft invoice saved. It is not a receivable until issued.');render();},e.currentTarget.querySelector('button[type="submit"]')));
-  q('#payment-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),inv=state.workspace.invoices.find(i=>i.id===e.currentTarget.dataset.invoiceId);if(!inv)throw new Error('Invoice not found.');const amount=Number(fd.get('amount')||0);if(!(amount>0))throw new Error('Enter a payment amount greater than zero.');if(amount>Number(inv.balance||0))throw new Error('Payment cannot be greater than the current invoice balance.');await submitPayment({invoiceId:inv.id,projectId:inv.projectId,clientId:inv.clientId,amount,currency:inv.currency||'NGN',method:fd.get('method'),reference:fd.get('reference'),evidenceUrl:fd.get('evidenceUrl'),notes:fd.get('notes')});state.modal='';toast('Payment recorded and awaiting verification.');render();},e.currentTarget.querySelector('button[type="submit"]')));
+  const invForm=q('#invoice-form');
+  if(invForm){
+    const recalcInvoice=()=>{
+      const cur=invForm.querySelector('[name="currency"]')?.value||'NGN';
+      const rows=[...invForm.querySelectorAll('.line-item-row')];
+      let subtotal=0,hasItems=false;
+      rows.forEach(row=>{
+        const desc=String(row.querySelector('[name="itemDesc"]')?.value||'').trim();
+        const qty=Math.max(1,Number(row.querySelector('[name="itemQty"]')?.value||1)||1);
+        const price=Math.max(0,Number(row.querySelector('[name="itemPrice"]')?.value||0)||0);
+        const lineTotal=qty*price;
+        if(desc||price>0)hasItems=true;
+        subtotal+=lineTotal;
+        const totalEl=row.querySelector('.line-item-total');
+        if(totalEl)totalEl.textContent=fmt(lineTotal,cur);
+      });
+      const discount=Math.max(0,Number(invForm.querySelector('[name="discount"]')?.value||0)||0);
+      const taxRate=Math.max(0,Number(invForm.querySelector('[name="taxRate"]')?.value||0)||0);
+      const taxable=Math.max(0,subtotal-discount);
+      const taxAmount=Math.round((taxable*taxRate)/100);
+      const grandTotal=Math.max(0,taxable+taxAmount);
+      const subEl=invForm.querySelector('#invoice-calc-subtotal');if(subEl)subEl.textContent=fmt(subtotal,cur);
+      const discEl=invForm.querySelector('#invoice-calc-discount');if(discEl)discEl.textContent='-'+fmt(discount,cur);
+      const taxEl=invForm.querySelector('#invoice-calc-tax');if(taxEl)taxEl.textContent=fmt(taxAmount,cur);
+      const totEl=invForm.querySelector('#invoice-calc-total');if(totEl)totEl.textContent=fmt(grandTotal,cur);
+      const amtInput=invForm.querySelector('#invoice-amount-input');
+      if(amtInput&&hasItems)amtInput.value=String(grandTotal);
+    };
+    const bindLineRowEvents=()=>{
+      invForm.querySelectorAll('.line-item-row input').forEach(inp=>{inp.oninput=recalcInvoice;});
+      invForm.querySelectorAll('[data-remove-line-item]').forEach(btn=>{btn.onclick=()=>{const rows=invForm.querySelectorAll('.line-item-row');if(rows.length<=1){rows[0].querySelector('[name="itemDesc"]').value='';rows[0].querySelector('[name="itemQty"]').value='1';rows[0].querySelector('[name="itemPrice"]').value='0';}else{btn.closest('.line-item-row')?.remove();}recalcInvoice();};});
+    };
+    bindLineRowEvents();
+    recalcInvoice();
+    invForm.querySelector('[name="discount"]')?.addEventListener('input',recalcInvoice);
+    invForm.querySelector('[name="taxRate"]')?.addEventListener('input',recalcInvoice);
+    invForm.querySelector('[name="currency"]')?.addEventListener('change',recalcInvoice);
+    invForm.querySelector('#add-invoice-line-item')?.addEventListener('click',()=>{
+      const list=invForm.querySelector('#invoice-line-items');
+      const cur=invForm.querySelector('[name="currency"]')?.value||'NGN';
+      list?.insertAdjacentHTML('beforeend',lineItemRowHtml({description:'',qty:1,unitPrice:0},cur));
+      bindLineRowEvents();
+      recalcInvoice();
+      list?.lastElementChild?.querySelector('[name="itemDesc"]')?.focus();
+    });
+    invForm.querySelector('#invoice-quick-service')?.addEventListener('change',e=>{
+      const sel=e.currentTarget,opt=sel.selectedOptions?.[0];
+      if(!opt||!opt.value)return;
+      const list=invForm.querySelector('#invoice-line-items'),cur=invForm.querySelector('[name="currency"]')?.value||'NGN';
+      const firstRow=list?.querySelector('.line-item-row');
+      const firstEmpty=firstRow&&!String(firstRow.querySelector('[name="itemDesc"]')?.value||'').trim()&&Number(firstRow.querySelector('[name="itemPrice"]')?.value||0)===0;
+      if(firstEmpty){
+        firstRow.querySelector('[name="itemDesc"]').value=opt.dataset.name||'';
+        firstRow.querySelector('[name="itemQty"]').value='1';
+        firstRow.querySelector('[name="itemPrice"]').value=String(Number(opt.dataset.price||0));
+      }else{
+        list?.insertAdjacentHTML('beforeend',lineItemRowHtml({description:opt.dataset.name||'',qty:1,unitPrice:Number(opt.dataset.price||0)},cur));
+        bindLineRowEvents();
+      }
+      sel.value='';
+      recalcInvoice();
+    });
+    invForm.addEventListener('submit',e=>runAction(async()=>{
+      e.preventDefault();
+      const fd=new FormData(e.currentTarget),p=projectById(fd.get('projectId')),id=e.currentTarget.dataset.invoiceId||'';
+      if(!p)throw new Error('Choose a project.');
+      const rows=[...invForm.querySelectorAll('.line-item-row')].map(row=>{
+        const description=String(row.querySelector('[name="itemDesc"]')?.value||'').trim();
+        const qty=Math.max(1,Number(row.querySelector('[name="itemQty"]')?.value||1)||1);
+        const unitPrice=Math.max(0,Number(row.querySelector('[name="itemPrice"]')?.value||0)||0);
+        return {description,qty,unitPrice,total:qty*unitPrice};
+      }).filter(x=>x.description||x.unitPrice>0);
+      const discount=Math.max(0,Number(fd.get('discount')||0));
+      const taxRate=Math.max(0,Number(fd.get('taxRate')||0));
+      const subtotal=rows.length?rows.reduce((s,x)=>s+x.total,0):Number(fd.get('amount')||0);
+      const taxable=Math.max(0,subtotal-discount);
+      const taxAmount=Math.round((taxable*taxRate)/100);
+      const amount=rows.length?Math.max(0,taxable+taxAmount):Number(fd.get('amount')||0);
+      const data={
+        projectId:p.id,clientId:p.clientId,clientName:p.clientName,
+        lineItems:rows,subtotal,discount,taxRate,taxAmount,amount,
+        currency:fd.get('currency'),dueDate:fd.get('dueDate'),milestoneLabel:fd.get('milestoneLabel'),notes:fd.get('notes'),
+        paymentDetails:invoicePaymentDetails({accountName:fd.get('accountName'),bank:fd.get('bank'),accountNumber:fd.get('accountNumber'),phone:fd.get('paymentPhone')}),
+      };
+      if(BYPASS_AUTH_FOR_UI_PREVIEW){
+        if(id){
+          state.workspace.invoices=state.workspace.invoices.map(x=>x.id===id?{...x,...data,balance:Math.max(0,amount-Number(x.paidAmount||0))}:x);
+        }else{
+          const invoiceNo=`WSC-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;
+          state.workspace.invoices=[{id:'inv-'+Date.now(),invoiceNo,...data,paidAmount:0,balance:amount,status:'draft',clientVisible:false,createdAt:new Date().toISOString().slice(0,10)},...state.workspace.invoices];
+        }
+      }else{
+        if(id)await updateInvoice(id,data);else await createInvoice(data);
+      }
+      state.modal='';toast(id?'Draft invoice & item breakdown updated.':'Draft invoice saved with itemized breakdown.');render();
+    },e.currentTarget.querySelector('button[type="submit"]')));
+  }
+  q('#payment-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),inv=state.workspace.invoices.find(i=>i.id===e.currentTarget.dataset.invoiceId);if(!inv)throw new Error('Invoice not found.');const amount=Number(fd.get('amount')||0);if(!(amount>0))throw new Error('Enter a payment amount greater than zero.');if(amount>Number(inv.balance||0))throw new Error('Payment cannot be greater than the current invoice balance.');if(BYPASS_AUTH_FOR_UI_PREVIEW){const pay={id:'pay-'+Date.now(),invoiceId:inv.id,projectId:inv.projectId,clientId:inv.clientId,amount,currency:inv.currency||'NGN',method:fd.get('method'),reference:fd.get('reference'),evidenceUrl:fd.get('evidenceUrl'),notes:fd.get('notes'),status:'pending_verification',createdAt:new Date().toISOString().slice(0,10)};state.workspace.payments=[pay,...state.workspace.payments];}else{await submitPayment({invoiceId:inv.id,projectId:inv.projectId,clientId:inv.clientId,amount,currency:inv.currency||'NGN',method:fd.get('method'),reference:fd.get('reference'),evidenceUrl:fd.get('evidenceUrl'),notes:fd.get('notes')});}state.modal='';toast('Payment recorded and awaiting verification.');render();},e.currentTarget.querySelector('button[type="submit"]')));
 
   q('#expense-form')?.addEventListener('submit',e=>runAction(async()=>{e.preventDefault();const fd=new FormData(e.currentTarget),id=e.currentTarget.dataset.expenseId||'',data={item:fd.get('item'),amount:Number(fd.get('amount')||0),currency:fd.get('currency'),date:fd.get('date'),projectId:fd.get('projectId'),vendor:fd.get('vendor'),method:fd.get('method'),reference:fd.get('reference'),notes:fd.get('notes')};if(id)await updateExpense(id,data);else await createExpense(data);state.modal='';toast(id?'Draft expense updated.':'Draft expense created. Record it when confirmed.');render();},e.currentTarget.querySelector('button[type="submit"]')));
 
@@ -1355,7 +1818,39 @@ function bind(){
   $$('[data-action="test-notification"]').forEach(b=>b.onclick=()=>runAction(testNotification,b));
   $$('[data-print-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.printInvoice);if(i)openPrintDocument(i.invoiceNo||'Invoice',invoiceDoc(i));});
   $$('[data-share-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.shareInvoice);if(i)shareInvoice(i);});
-  $$('[data-receipt-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.receiptInvoice),pay=state.workspace.payments.filter(x=>x.invoiceId===i?.id&&x.status==='verified').sort((a,b)=>String(b.verifiedAt||b.createdAt).localeCompare(String(a.verifiedAt||a.createdAt)))[0];if(i&&pay)openPrintDocument(receiptDocumentTitle(i,pay),invoiceDoc(i,true,pay));else toast('No verified payment found for this invoice.','error');});
+  $$('[data-receipt-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.receiptInvoice),pay=latestVerifiedPaymentFor(i);if(i&&pay)openModal(receiptShareModal(i,pay));else toast('No verified payment found for this invoice.','error');});
+  $$('[data-copy-receipt-url]').forEach(b=>b.onclick=async()=>{const url=b.dataset.copyReceiptUrl;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(url);else{const input=$('#receipt-share-url');input?.select();document.execCommand?.('copy');}toast('Shareable receipt link copied to clipboard.');}catch{toast('Copy the receipt link from the box above.','error');}});
+  $$('[data-copy-receipt-email]').forEach(b=>b.onclick=async()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.copyReceiptEmail);const pay=latestVerifiedPaymentFor(i);if(!i||!pay)return;const email=$('#receipt-client-email')?.value||'',note=$('#receipt-email-note')?.value||'';const payload=receiptEmailPayload(i,pay,{recipientEmail:email,personalNote:note});const full=`To: ${payload.to}\nSubject: ${payload.subject}\n\n${payload.body}`;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(full);toast('Full itemized receipt email copied to clipboard.');}catch{toast('Could not copy email text.','error');}});
+  $$('[data-download-receipt-pdf]').forEach(b=>b.onclick=()=>{const id=b.dataset.downloadReceiptPdf;const i=(state.workspace.invoices||[]).find(x=>x.id===id)||state.receiptBundleData?.invoice;const pay=i?(latestVerifiedPaymentFor(i)||state.receiptBundleData?.payment):null;if(i&&pay)shareDocumentPdf(receiptDocumentTitle(i,pay),invoiceDoc(i,true,pay));else toast('Receipt PDF unavailable.','error');});
+  $$('[data-preview-receipt-portal]').forEach(b=>b.onclick=()=>{const id=b.dataset.previewReceiptPortal;if(!id)return;state.modal='';state.activeProjectId=null;state.handoverProjectId='';state.receiptInvoiceId=id;if(typeof history!=='undefined'&&history.pushState){history.pushState({receipt:id},'',`?receipt=${encodeURIComponent(id)}`);}render();});
+  $$('[data-action="exit-receipt"]').forEach(b=>b.onclick=()=>{state.receiptInvoiceId='';state.receiptBundleData=null;state.route='finance';if(typeof history!=='undefined'&&history.pushState){history.pushState({},'',`${location.pathname}#/finance`);}render();});
+  $$('[data-action="print-receipt-portal"]').forEach(b=>b.onclick=()=>window.print());
+  const receiptPanel=$('[data-receipt-email-panel]');
+  if(receiptPanel){
+    const invId=receiptPanel.dataset.receiptEmailPanel;
+    const syncReceiptEmailLinks=()=>{
+      const inv=state.workspace.invoices.find(x=>x.id===invId),pay=latestVerifiedPaymentFor(inv);
+      if(!inv||!pay)return;
+      const to=$('#receipt-client-email',receiptPanel)?.value||'';
+      const note=$('#receipt-email-note',receiptPanel)?.value||'';
+      const payload=receiptEmailPayload(inv,pay,{recipientEmail:to,personalNote:note});
+      const mailtoBtn=$('#receipt-mailto-btn',receiptPanel);
+      const gmailBtn=$('#receipt-gmail-btn',receiptPanel);
+      if(mailtoBtn)mailtoBtn.href=payload.mailtoHref;
+      if(gmailBtn)gmailBtn.href=payload.gmailHref;
+    };
+    $('#receipt-client-email',receiptPanel)?.addEventListener('input',syncReceiptEmailLinks);
+    $('#receipt-email-note',receiptPanel)?.addEventListener('input',syncReceiptEmailLinks);
+    $$('[data-send-receipt-email]',receiptPanel).forEach(link=>link.addEventListener('click',e=>{
+      const to=String($('#receipt-client-email',receiptPanel)?.value||'').trim();
+      if(!to){e.preventDefault();toast('Enter the client email address first.','error');$('#receipt-client-email',receiptPanel)?.focus();return;}
+      syncReceiptEmailLinks();
+      const nowIso=new Date().toISOString();
+      state.workspace.invoices=state.workspace.invoices.map(x=>x.id===invId?{...x,receiptSentTo:to,receiptSentAt:nowIso}:x);
+      if(!BYPASS_AUTH_FOR_UI_PREVIEW){recordReceiptSent(invId,to).catch(()=>{});}
+      toast(`Receipt prepared for ${to}.`);
+    }));
+  }
   $$('[data-print-contract]').forEach(b=>b.onclick=()=>{const c=state.workspace.contracts.find(x=>x.id===b.dataset.printContract);if(c)openPrintDocument(c.title||'Project Agreement',contractDoc(c));});
   $$('[data-share-contract]').forEach(b=>b.onclick=()=>{const c=state.workspace.contracts.find(x=>x.id===b.dataset.shareContract);if(c)shareDocumentPdf(c.title||'Project Agreement',contractDoc(c));});
   $$('[data-action="reload-app"]').forEach(b=>b.onclick=()=>location.reload());
@@ -1391,15 +1886,26 @@ async function resolveHandoverPortal(projectId){
   try{state.handoverProjectData=await getHandoverProject(projectId);}catch{state.handoverProjectData=null;}
   finally{state.handoverLoading=false;render();}
 }
+async function resolveReceiptPortal(invoiceId){
+  if(!invoiceId)return;
+  if((state.workspace.invoices||[]).some(x=>x.id===invoiceId)){state.receiptLoading=false;render();return;}
+  if(BYPASS_AUTH_FOR_UI_PREVIEW){state.receiptLoading=false;render();return;}
+  state.receiptLoading=true;render();
+  try{state.receiptBundleData=await getReceiptBundle(invoiceId);}catch{state.receiptBundleData=null;}
+  finally{state.receiptLoading=false;render();}
+}
 async function bootstrap(){
   if(typeof window!=='undefined'){
     window.addEventListener('popstate',()=>{
       state.handoverProjectId=getHandoverParam();
+      state.receiptInvoiceId=getReceiptParam();
       if(state.handoverProjectId)resolveHandoverPortal(state.handoverProjectId);
+      else if(state.receiptInvoiceId)resolveReceiptPortal(state.receiptInvoiceId);
       else render();
     });
   }
   state.handoverProjectId=getHandoverParam();
+  state.receiptInvoiceId=getReceiptParam();
   if(BYPASS_AUTH_FOR_UI_PREVIEW){
     state.connection={ready:true,mode:'preview',label:'UI Preview Mode'};
     state.authUser=MOCK_PREVIEW_AUTH_USER;
@@ -1413,6 +1919,10 @@ async function bootstrap(){
   }
   if(state.handoverProjectId){
     await resolveHandoverPortal(state.handoverProjectId);
+    return;
+  }
+  if(state.receiptInvoiceId){
+    await resolveReceiptPortal(state.receiptInvoiceId);
     return;
   }
   state.connection=await firebaseConnectionStatus();

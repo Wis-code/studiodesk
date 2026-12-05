@@ -316,7 +316,7 @@ export async function issueInvoice(id){
 }
 export async function voidInvoice(id,reason=''){const f=await ctx();const ref=f.firestoreSdk.doc(f.db,collections.invoices,id),snap=await f.firestoreSdk.getDoc(ref);if(!snap.exists())throw new Error('Invoice not found.');const d=snap.data();if(Number(d.paidAmount||0)>0||['paid','partially_paid'].includes(d.status))throw new Error('This invoice has verified payment and cannot be voided. Use a documented adjustment/refund workflow instead.');await f.firestoreSdk.setDoc(ref,{status:'void',clientVisible:false,voidReason:String(reason||'').trim(),voidedAt:f.firestoreSdk.serverTimestamp(),updatedAt:f.firestoreSdk.serverTimestamp()},{merge:true});}
 export async function deleteDraftInvoice(id){const f=await ctx();const ref=f.firestoreSdk.doc(f.db,collections.invoices,id);const snap=await f.firestoreSdk.getDoc(ref);if(!snap.exists())return;if(snap.data().status!=='draft')throw new Error('Only draft invoices can be deleted. Use Void/Reissue for issued invoices.');await f.firestoreSdk.deleteDoc(ref);}
-export async function createInvoiceRevision(invoice){const f=await ctx();if(Number(invoice.paidAmount||0)>0||['paid','partially_paid'].includes(invoice.status))throw new Error('Paid/partially paid invoices cannot be replaced by revision. Create a separate adjustment invoice instead.');const r=f.firestoreSdk.doc(f.firestoreSdk.collection(f.db,collections.invoices));const invoiceNo=`WSC-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;const now=f.firestoreSdk.serverTimestamp();await f.firestoreSdk.setDoc(r,{projectId:invoice.projectId,clientId:invoice.clientId,clientName:invoice.clientName,paymentDetails:invoicePaymentDetails(invoice.paymentDetails),amount:Number(invoice.amount||0),paidAmount:0,balance:Number(invoice.amount||0),currency:invoice.currency||'NGN',dueDate:invoice.dueDate||'',milestoneLabel:invoice.milestoneLabel||'',notes:`Revision of ${invoice.invoiceNo||invoice.id}${invoice.notes?` · ${invoice.notes}`:''}`,revisesInvoiceId:invoice.id,invoiceNo,status:'draft',clientVisible:false,createdBy:f.auth.currentUser?.uid||'',createdAt:now,updatedAt:now});return {id:r.id,invoiceNo};}
+export async function createInvoiceRevision(invoice){const f=await ctx();if(Number(invoice.paidAmount||0)>0||['paid','partially_paid'].includes(invoice.status))throw new Error('Paid/partially paid invoices cannot be replaced by revision. Create a separate adjustment invoice instead.');const r=f.firestoreSdk.doc(f.firestoreSdk.collection(f.db,collections.invoices));const invoiceNo=`WSC-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;const now=f.firestoreSdk.serverTimestamp();await f.firestoreSdk.setDoc(r,{projectId:invoice.projectId,clientId:invoice.clientId,clientName:invoice.clientName,paymentDetails:invoicePaymentDetails(invoice.paymentDetails),lineItems:Array.isArray(invoice.lineItems)?invoice.lineItems:[],subtotal:Number(invoice.subtotal??invoice.amount??0),discount:Number(invoice.discount||0),taxRate:Number(invoice.taxRate||0),taxAmount:Number(invoice.taxAmount||0),amount:Number(invoice.amount||0),paidAmount:0,balance:Number(invoice.amount||0),currency:invoice.currency||'NGN',dueDate:invoice.dueDate||'',milestoneLabel:invoice.milestoneLabel||'',notes:`Revision of ${invoice.invoiceNo||invoice.id}${invoice.notes?` · ${invoice.notes}`:''}`,revisesInvoiceId:invoice.id,invoiceNo,status:'draft',clientVisible:false,createdBy:f.auth.currentUser?.uid||'',createdAt:now,updatedAt:now});return {id:r.id,invoiceNo};}
 
 export async function submitPayment(data){
   const f=await ctx();const r=f.firestoreSdk.doc(f.firestoreSdk.collection(f.db,collections.payments));await f.firestoreSdk.setDoc(r,{...clean(data),amount:Number(data.amount||0),status:'pending_verification',submittedBy:f.auth.currentUser?.uid||'',createdAt:f.firestoreSdk.serverTimestamp(),updatedAt:f.firestoreSdk.serverTimestamp()});return r.id;
@@ -428,6 +428,37 @@ export async function syncProjectHandoverAsset(projectId,patch){
     }
   }
 }
+
+export async function getReceiptBundle(invoiceId){
+  const f=await ctx();
+  if(!invoiceId)return null;
+  const invSnap=await f.firestoreSdk.getDoc(f.firestoreSdk.doc(f.db,collections.invoices,String(invoiceId)));
+  if(!invSnap.exists())return null;
+  const invoice=withId(invSnap);
+  let payment=null;
+  try{
+    const pq=f.firestoreSdk.query(f.firestoreSdk.collection(f.db,collections.payments),f.firestoreSdk.where('invoiceId','==',invoice.id),f.firestoreSdk.limit(25));
+    const ps=await f.firestoreSdk.getDocs(pq);
+    payment=ps.docs.map(withId).filter(x=>x.status==='verified').sort((a,b)=>String(b.verifiedAt||b.createdAt).localeCompare(String(a.verifiedAt||a.createdAt)))[0]||null;
+  }catch{}
+  let project=null;
+  if(invoice.projectId){
+    try{const psnap=await f.firestoreSdk.getDoc(f.firestoreSdk.doc(f.db,collections.projects,invoice.projectId));if(psnap.exists())project=withId(psnap);}catch{}
+  }
+  return {invoice,payment,project};
+}
+
+export async function recordReceiptSent(invoiceId,email){
+  const f=await ctx();
+  if(!invoiceId)return;
+  const ref=f.firestoreSdk.doc(f.db,collections.invoices,String(invoiceId));
+  await f.firestoreSdk.updateDoc(ref,{
+    receiptSentTo:String(email||'').trim(),
+    receiptSentAt:new Date().toISOString(),
+    updatedAt:f.firestoreSdk.serverTimestamp(),
+  });
+}
+
 
 
 
