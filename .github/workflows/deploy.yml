@@ -16,7 +16,7 @@ jobs:
           node-version: 20
 
       - name: Install Dependencies and Build
-        run: npm ci && npm run build
+        run: npm install && npm run build
 
       - name: Deploy to Firebase Hosting
         uses: w9jds/firebase-action@master
