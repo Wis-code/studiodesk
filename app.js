@@ -14,8 +14,8 @@ import { mountTaskTrendsChart } from './dist/task-trends-chart.js';
 
 const DRIVE_UPLOAD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwxT3WzO0iWJb372LA2FDQjAHrfUqH90YFZ2m74zSkoFFQIovYUFClQ4TjQ6FkbMF2V/exec';
 
-// TEMPORARY UI PREVIEW BYPASS — set to false to re-enable Firebase Authentication
-const BYPASS_AUTH_FOR_UI_PREVIEW = true;
+// Firebase Authentication active — displays sign-in page for locating and signing into accounts
+const BYPASS_AUTH_FOR_UI_PREVIEW = false;
 const MOCK_PREVIEW_AUTH_USER = {
   uid: 'preview-owner',
   email: 'wisdom@wiscode.studio',
@@ -304,7 +304,7 @@ function createMockPreviewWorkspace() {
 }
 const emptyWorkspace=()=>({projects:[],clients:[],tasks:[],users:[],invoices:[],payments:[],expenses:[],services:[],categories:[],packages:[],contracts:[],moodboards:[],moodboardItems:[],standards:[],portfolio:[],reviews:[],previews:[],packageRequests:[],notifications:[]});
 const state={
-  route:location.hash.replace('#/','')||(BYPASS_AUTH_FOR_UI_PREVIEW?'dashboard':'public'), authUser:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_AUTH_USER:null, profile:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_PROFILE:null, authReady:BYPASS_AUTH_FOR_UI_PREVIEW,
+  route:location.hash.replace('#/','')||(BYPASS_AUTH_FOR_UI_PREVIEW?'dashboard':'login'), authUser:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_AUTH_USER:null, profile:BYPASS_AUTH_FOR_UI_PREVIEW?MOCK_PREVIEW_PROFILE:null, authReady:BYPASS_AUTH_FOR_UI_PREVIEW,
   handoverProjectId:getHandoverParam(), handoverProjectData:null, handoverLoading:false,
   receiptInvoiceId:getReceiptParam(), receiptBundleData:null, receiptLoading:false,
   driveUpload:{projectId:'',clientId:'',uploading:false,fileName:'',statusText:'',error:'',lastUrl:''},
@@ -676,7 +676,7 @@ function shell(content){const role=effectiveRole(),nav=navFor(role);document.doc
 function publicLanding(){return authView();}
 function publicServiceGrid(){const rows=state.publicServices.length?state.publicServices:(state.workspace.services||[]).filter(s=>s.published);if(!rows.length)return `<div class="empty-public"><h3>Service catalogue is being curated.</h3><p>Use the portal or contact Wiscode Studio for a custom quote.</p><button class="dark-button" data-action="show-login">Open portal</button></div>`;return `<div class="public-service-grid">${rows.map(s=>`<article><span class="service-category">${esc(categoryName(s.categoryId))}</span><h3>${esc(s.name)}</h3><p>${esc(s.description||'')}</p><strong>${priceLabel(s)}</strong><button data-action="request-service" data-service-id="${s.id}">Request service</button></article>`).join('')}</div>`;}
 
-function authView(){return `<div class="auth-stage"><div class="auth-card"><div class="auth-brand">${logo('large')}<div><span class="eyebrow">StudioDesk</span><h1>${state.signupMode?'Create account':'Welcome back'}</h1></div></div>${state.loginMessage?`<div class="info-box">${esc(state.loginMessage)}</div>`:''}${state.signupMode?signupForm():loginForm()}</div></div>`;}
+function authView(){document.documentElement.dataset.theme=state.theme;return `<div class="auth-stage"><div class="auth-card"><div class="auth-brand">${logo('large')}<div><span class="eyebrow">StudioDesk</span><h1>${state.signupMode?'Create account':'Welcome back'}</h1></div></div>${state.loginMessage?`<div class="info-box">${esc(state.loginMessage)}</div>`:''}${state.signupMode?signupForm():loginForm()}</div>${toastView()}</div>`;}
 function loginForm(){return `<form id="login-form" class="stack-form"><label>Email<input type="email" name="email" value="${esc(state.loginEmail||'')}" required autocomplete="email"></label><label>Password<div class="password-field"><input type="password" name="password" required autocomplete="current-password"><button type="button" data-toggle-password aria-label="Show password">Show</button></div></label><button class="primary-button" type="submit">Sign in</button><button class="text-button" type="button" data-action="forgot-password">Forgot password?</button></form><div class="auth-divider"><span>or</span></div><button class="google-button" data-action="google-login"><b>G</b> Continue with Google</button><p class="auth-switch">New here? <button data-action="toggle-signup">Create an account</button></p>`;}
 function signupForm(){return `<form id="signup-form" class="stack-form"><div class="form-grid two"><label>Full name<input name="name" required></label><label>Account type<select name="requestedRole"><option value="worker">Worker / Team member</option></select></label></div><label>Email<input type="email" name="email" required autocomplete="email"></label><label>Password<div class="password-field"><input type="password" name="password" minlength="8" required autocomplete="new-password"><button type="button" data-toggle-password aria-label="Show password">Show</button></div></label><label>Confirm password<div class="password-field"><input type="password" name="confirmPassword" minlength="8" required autocomplete="new-password"><button type="button" data-toggle-password aria-label="Show password">Show</button></div></label><label class="toggle-line"><input type="checkbox" name="acceptTerms" required> I accept the StudioDesk account terms.</label><button class="primary-button" type="submit">Create account</button></form><p class="small-copy">Worker accounts remain pending until an owner/admin approves and assigns a role.</p><p class="auth-switch">Already registered? <button data-action="toggle-signup">Sign in</button></p>`;}
 
@@ -789,7 +789,7 @@ function financeView(){
   return shell(`<div class="page-heading"><div><span class="eyebrow">Commercial control</span><h2>Finance</h2><p>One financial source of truth: agreed project value, issued receivables, verified payments and recorded expenses. Drafts stay private and editable.</p></div><div class="button-row"><select data-finance-period><option value="month" ${state.financePeriod==='month'?'selected':''}>This month</option><option value="quarter" ${state.financePeriod==='quarter'?'selected':''}>This quarter</option><option value="year" ${state.financePeriod==='year'?'selected':''}>This year</option><option value="all" ${state.financePeriod==='all'?'selected':''}>All time</option></select><button class="secondary-button" data-route="contracts">Contracts</button><button class="glass-button" data-action="finance-report">Report / PDF</button><button class="glass-button" data-action="finance-csv">Export CSV</button>${canDraftCommercial()?'<button class="primary-button liquid-action" data-action="new-invoice">+ Draft invoice</button>':''}${canVerifyPayments()?'<button class="secondary-button" data-action="new-expense">+ Expense</button>':''}</div></div><div class="metrics">${metric('Contracted / agreed',fmt(contracted),'Project value')}${metric('Issued invoices',fmt(invoiced),'Receivable source')}${metric('Outstanding',fmt(outstanding),'Issued balances')}${metric('Recorded expenses',fmt(recordedExpenses),'Voids excluded')}</div>${canVerifyPayments()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Verification queue</span><h3>Payments waiting for confirmation</h3></div><span class="count-badge">${pending.length}</span></div>${pending.length?`<div class="payment-list">${pending.map(paymentCard).join('')}</div>`:'<div class="empty-state">No payments waiting for verification.</div>'}</section>`:''}<section class="panel"><div class="panel-head"><div><span class="eyebrow">Invoices</span><h3>Drafts & receivables</h3></div><span class="count-badge">${drafts.length} draft</span></div>${invoiceList(inv)}</section>${canVerifyPayments()?`<section class="panel"><div class="panel-head"><div><span class="eyebrow">Studio spending</span><h3>Expenses</h3><p>Draft expenses can be corrected. Recorded expenses remain history and are voided rather than silently erased.</p></div><button data-action="new-expense">+ Expense</button></div>${expenseList(expenses)}</section>`:''}<div class="metrics secondary-metrics">${metric('Verified received',fmt(verified),'Confirmed funds')}${metric('Payments pending',pending.length,'Awaiting verification')}${metric('Private invoice drafts',drafts.length,'Not receivable')}${metric('Net after recorded expenses',fmt(verified-recordedExpenses),'Operational view')}</div>`);
 }
 function paymentCard(p){const inv=state.workspace.invoices.find(i=>i.id===p.invoiceId);return `<article class="payment-card"><div><strong>${fmt(p.amount,p.currency||'NGN')}</strong><small>${esc(p.method||'bank transfer')} · ${esc(p.reference||'No reference')}</small></div><div><span>${inv?esc(inv.invoiceNo):'Project payment'}</span><small>${dateLabel(p.createdAt)}</small></div>${canVerifyPayments()?`<button class="primary-button compact" data-verify-payment="${p.id}">Verify payment</button>`:'<span class="status-chip amber">Awaiting finance</span>'}</article>`;}
-function invoiceList(rows){return rows.length?`<div class="invoice-table"><div class="invoice-head"><span>Invoice</span><span>Client</span><span>Total</span><span>Balance</span><span>Status</span><span>Actions</span></div>${rows.map(i=>{const p=projectById(i.projectId),draft=i.status==='draft',receivable=isReceivableInvoice(i),canDraft=canDraftProjectCommercial(p),finalizer=canFinalizeCommercial(),paid=Number(i.paidAmount||0)>0||['paid','partially_paid'].includes(i.status),pending=state.workspace.payments.some(x=>x.invoiceId===i.id&&x.status==='pending_verification'),itemCount=Array.isArray(i.lineItems)?i.lineItems.length:0;let actions='';if(draft)actions=`<div class="invoice-actions">${canDraft?`<button data-edit-invoice="${i.id}">Edit</button>`:''}${finalizer?`<button data-issue-invoice="${i.id}">Issue</button><button class="danger" data-delete-draft-invoice="${i.id}">Delete draft</button>`:''}</div>`;else if(['void','superseded','cancelled'].includes(i.status))actions='<span class="history-label">Historical</span>';else{const commercial=finalizer&&!paid?`<button data-revise-invoice="${i.id}">Revise</button><button class="danger" data-void-invoice="${i.id}">Void</button>`:'';const docs=`<button data-print-invoice="${i.id}">PDF</button><button data-share-invoice="${i.id}">Share</button>${paid?`<button class="receipt-action-btn" data-receipt-invoice="${i.id}">Receipt & Email</button>`:''}`;const payment=i.status==='paid'?'<span class="history-label">Paid in full</span>':pending?'<span class="history-label">Payment awaiting verification</span>':`<button data-submit-payment="${i.id}">Record payment</button>`;actions=`<div class="invoice-actions">${commercial}${payment}${docs}</div>`;}return `<div class="invoice-row"><span data-label="Invoice"><strong>${esc(i.invoiceNo||'Invoice')}</strong><small>${draft?(i.revisesInvoiceId?'Revision draft · not sent':'Draft · not sent'):dateLabel(i.issuedAt||i.createdAt)}${itemCount?` · ${itemCount} item${itemCount===1?'':'s'}`:''}${i.receiptSentAt?' · Receipt emailed':''}</small></span><span data-label="Client">${esc(i.clientName||'Client')}</span><span data-label="Total">${fmt(i.amount,i.currency||'NGN')}</span><span data-label="Balance">${fmt(receivable?i.balance:0,i.currency||'NGN')}</span><span data-label="Status" class="status-chip ${i.status==='paid'?'mint':draft?'muted':['void','superseded'].includes(i.status)?'muted':'amber'}">${esc((i.status||'draft').replaceAll('_',' '))}</span><span data-label="Actions">${actions}</span></div>`;}).join('')}</div>`:'<div class="empty-state">No invoices yet.</div>';}
+function invoiceList(rows){return rows.length?`<div class="invoice-table"><div class="invoice-head"><span>Invoice</span><span>Client</span><span>Total</span><span>Balance</span><span>Status</span><span>Actions</span></div>${rows.map(i=>{const p=projectById(i.projectId),draft=i.status==='draft',receivable=isReceivableInvoice(i),canDraft=canDraftProjectCommercial(p),finalizer=canFinalizeCommercial(),paid=Number(i.paidAmount||0)>0||['paid','partially_paid'].includes(i.status),pending=state.workspace.payments.some(x=>x.invoiceId===i.id&&x.status==='pending_verification'),itemCount=Array.isArray(i.lineItems)?i.lineItems.length:0;let actions='';if(draft)actions=`<div class="invoice-actions">${canDraft?`<button data-edit-invoice="${i.id}">Edit</button>`:''}${finalizer?`<button data-issue-invoice="${i.id}">Issue</button><button class="danger" data-delete-draft-invoice="${i.id}">Delete draft</button>`:''}</div>`;else if(['void','superseded','cancelled'].includes(i.status))actions='<span class="history-label">Historical</span>';else{const commercial=finalizer&&!paid?`<button data-revise-invoice="${i.id}">Revise</button><button class="danger" data-void-invoice="${i.id}">Void</button>`:'';const docs=`<button data-print-invoice="${i.id}">PDF</button><button data-share-invoice="${i.id}">Share</button>${paid?`<button class="receipt-action-btn" data-receipt-invoice="${i.id}">Receipt & Share</button>`:''}`;const payment=i.status==='paid'?'<span class="history-label">Paid in full</span>':pending?'<span class="history-label">Payment awaiting verification</span>':`<button data-submit-payment="${i.id}">Record payment</button>`;actions=`<div class="invoice-actions">${commercial}${payment}${docs}</div>`;}return `<div class="invoice-row"><span data-label="Invoice"><strong>${esc(i.invoiceNo||'Invoice')}</strong><small>${draft?(i.revisesInvoiceId?'Revision draft · not sent':'Draft · not sent'):dateLabel(i.issuedAt||i.createdAt)}${itemCount?` · ${itemCount} item${itemCount===1?'':'s'}`:''}${i.receiptSentAt?' · Shared with client':''}</small></span><span data-label="Client">${esc(i.clientName||'Client')}</span><span data-label="Total">${fmt(i.amount,i.currency||'NGN')}</span><span data-label="Balance">${fmt(receivable?i.balance:0,i.currency||'NGN')}</span><span data-label="Status" class="status-chip ${i.status==='paid'?'mint':draft?'muted':['void','superseded'].includes(i.status)?'muted':'amber'}">${esc((i.status||'draft').replaceAll('_',' '))}</span><span data-label="Actions">${actions}</span></div>`;}).join('')}</div>`:'<div class="empty-state">No invoices yet.</div>';}
 function servicesView(){const cats=currentCategories(),rows=currentServices();const workflows=state.workspace.standards?.length?state.workspace.standards:Object.values(workflowTemplates);return shell(`<div class="page-heading"><div><span class="eyebrow">Service catalogue & standards</span><h2>Services & Workflows</h2><p>Create, edit, duplicate, archive and safely delete configurable studio services and workflow standards.</p></div>${state.servicesTab==='services'?`<div class="button-row"><button class="glass-button" data-action="add-category">+ Category</button><button class="glass-button" data-action="service-list">Create service list</button><button class="primary-button" data-action="add-service">+ Service</button></div>`:`<button class="primary-button" data-action="add-workflow">+ Workflow</button>`}</div><div class="template-tabs"><button class="${state.servicesTab==='services'?'active':''}" data-services-tab="services">Services & Pricing</button><button class="${state.servicesTab==='workflows'?'active':''}" data-services-tab="workflows">Workflow Standards</button></div>${state.servicesTab==='services'?`<div class="category-admin-strip">${cats.map(c=>`<div><button class="${state.serviceFilter===c.id?'active':''}" data-service-filter="${c.id}">${esc(c.name)}</button>${state.workspace.categories.length?`<button class="tiny-action" data-edit-category="${c.id}">Edit</button><button class="tiny-action danger" data-delete-category="${c.id}">×</button>`:''}</div>`).join('')}<button class="${state.serviceFilter==='all'?'active':''}" data-service-filter="all">All</button></div><div class="service-admin-grid">${rows.filter(s=>state.serviceFilter==='all'||s.categoryId===state.serviceFilter).map(serviceAdminCard).join('')||'<div class="empty-state large">No services in this category.</div>'}</div>`:`<div class="workflow-grid">${workflows.map(workflowCard).join('')}</div>`}`);}
 function workflowCard(w){const steps=(w.steps||[]).map(x=>Array.isArray(x)?{label:x[1]}:x);return `<article class="workflow-card ${w.active===false?'archived-card':''}"><span class="status-chip ${w.active===false?'muted':'mint'}">${w.active===false?'Archived':'Standard process'}</span><h3>${esc(w.name||w.id||'Workflow')}</h3><p>${steps.length} step${steps.length===1?'':'s'}</p><ol>${steps.slice(0,5).map(x=>`<li>${esc(x.label||'Step')}</li>`).join('')}${steps.length>5?`<li>+ ${steps.length-5} more</li>`:''}</ol><div class="card-actions"><button data-edit-workflow="${esc(w.id)}">Edit</button><button data-archive-workflow="${esc(w.id)}">${w.active===false?'Restore':'Archive'}</button>${state.workspace.standards?.length?`<button class="danger" data-delete-workflow="${esc(w.id)}">Delete</button>`:''}</div></article>`;}
 function currentCategories(){return state.workspace.categories.length?state.workspace.categories:starterCategories;}
@@ -1061,29 +1061,38 @@ function handoverLinkModal(p){
     </form>`;
 }
 
-function receiptEmailPayload(invoice,payment,{recipientEmail='',personalNote=''}={}){
+function receiptEmailPayload(invoice,payment,{recipientEmail='',recipientPhone='',personalNote=''}={}){
   const p=projectById(invoice.projectId)||state.receiptBundleData?.project||null;
   const client=clientById(invoice.clientId)||null;
+  const isReceipt=Boolean(payment)||invoice.status==='paid'||Number(invoice.paidAmount||0)>0;
   const to=String(recipientEmail||invoice.receiptSentTo||client?.email||'').trim();
+  const phone=String(recipientPhone||client?.phone||'').trim();
+  const cleanedPhone=phone.replace(/\D+/g,'');
   const bd=invoiceBreakdown(invoice,p);
   const currency=invoice.currency||payment?.currency||bd.currency||'NGN';
-  const receiptNo=receiptNoFor(invoice,payment);
+  const receiptNo=isReceipt?receiptNoFor(invoice,payment):(invoice.invoiceNo||invoice.id);
+  const docTitle=isReceipt?'Official Payment Receipt':'Invoice';
   const shareUrl=receiptUrlFor(invoice.id);
   const brand=state.settings?.brandName||'Wiscode Studio';
   const company=state.settings?.registeredCompanyName||'Wiscode Innovations Limited';
-  const paidAmt=Number(payment?.amount||invoice.paidAmount||bd.total);
+  const paidAmt=Number(payment?.amount||invoice.paidAmount||0);
+  const balanceDue=Number(invoice.balance??bd.balance??bd.total);
   const method=String(payment?.method||'Bank Transfer').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
   const itemLines=bd.items.map((x,idx)=>`  ${idx+1}. ${x.description} (Qty ${x.qty} × ${fmt(x.unitPrice,currency)}) — ${fmt(x.total,currency)}`).join('\n');
-  const subject=`Official Payment Receipt ${receiptNo} — ${p?.name||invoice.milestoneLabel||invoice.invoiceNo} (${brand})`;
+  const subject=`${docTitle} ${receiptNo} — ${p?.name||invoice.milestoneLabel||invoice.invoiceNo} (${brand})`;
   const bodyLines=[
     `Dear ${invoice.clientName||client?.name||'Valued Client'},`,
     '',
-    personalNote?personalNote:`Thank you for your payment. Please find your official verified payment receipt from ${brand} below.`,
+    personalNote?personalNote:(isReceipt
+      ?`Thank you for your payment. Please find your official verified payment receipt from ${brand} below.`
+      :`Please find your itemized invoice summary from ${brand} below.`),
     '',
-    `RECEIPT NO.: ${receiptNo}`,
-    `INVOICE REF: ${invoice.invoiceNo||invoice.id}`,
-    `PROJECT: ${p?.name||'Creative Production'}`,
-    `DATE VERIFIED: ${dateLabel(payment?.verifiedAt||payment?.createdAt||invoice.issuedAt)}`,
+    isReceipt?`RECEIPT NO.: ${receiptNo}`:`INVOICE NO.: ${invoice.invoiceNo||invoice.id}`,
+    isReceipt?`INVOICE REF: ${invoice.invoiceNo||invoice.id}`:null,
+    `PROJECT: ${p?.name||invoice.milestoneLabel||'Creative Production'}`,
+    isReceipt
+      ?`DATE VERIFIED: ${dateLabel(payment?.verifiedAt||payment?.createdAt||invoice.issuedAt)}`
+      :`ISSUED: ${dateLabel(invoice.issuedAt||invoice.createdAt)}${invoice.dueDate?` · DUE: ${dateLabel(invoice.dueDate)}`:''}`,
     '',
     'ORDERED ITEMS BREAKDOWN:',
     itemLines,
@@ -1091,32 +1100,58 @@ function receiptEmailPayload(invoice,payment,{recipientEmail='',personalNote=''}
     `Subtotal: ${fmt(bd.subtotal,currency)}`,
     bd.discount>0?`Discount: -${fmt(bd.discount,currency)}`:null,
     bd.taxRate>0?`Tax (${bd.taxRate}%): ${fmt(bd.taxAmount,currency)}`:null,
-    `Invoice Total: ${fmt(bd.total,currency)}`,
-    `VERIFIED AMOUNT PAID: ${fmt(paidAmt,currency)}`,
-    `Remaining Balance: ${fmt(invoice.balance??bd.balance,currency)}`,
-    `Payment Method: ${method}${payment?.reference?` · Ref: ${payment.reference}`:''}`,
+    `Total Amount: ${fmt(bd.total,currency)}`,
+    isReceipt?`VERIFIED AMOUNT PAID: ${fmt(paidAmt||bd.total,currency)}`:null,
+    `${isReceipt?'Remaining Balance':'Balance Due'}: ${fmt(balanceDue,currency)}`,
+    isReceipt?`Payment Method: ${method}${payment?.reference?` · Ref: ${payment.reference}`:''}`:null,
     '',
-    `VIEW & DOWNLOAD PREMIUM RECEIPT ONLINE:`,
+    `VIEW & DOWNLOAD ONLINE:`,
     shareUrl,
     '',
     `Warm regards,`,
     `${brand}`,
     `${company}`,
   ].filter(line=>line!==null).join('\n');
-  const mailtoHref=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines)}`;
+
+  const whatsappItemLines=bd.items.map((x,idx)=>`${idx+1}. ${x.description} (${x.qty} × ${fmt(x.unitPrice,currency)}) = ${fmt(x.total,currency)}`).join('\n');
+  const whatsappText=[
+    `*${brand} — ${docTitle.toUpperCase()}*`,
+    `${isReceipt?'Receipt':'Invoice'}: *${receiptNo}*`,
+    `Client: ${invoice.clientName||client?.name||'Valued Client'}`,
+    `Project: ${p?.name||invoice.milestoneLabel||'Creative Production'}`,
+    personalNote?`\n${personalNote}`:null,
+    '',
+    '*Items:*',
+    whatsappItemLines,
+    '',
+    `Total: *${fmt(bd.total,currency)}*`,
+    isReceipt?`Verified Paid: *${fmt(paidAmt||bd.total,currency)}*`:null,
+    `${isReceipt?'Remaining Balance':'Balance Due'}: ${fmt(balanceDue,currency)}`,
+    '',
+    `View & Download Online:`,
+    shareUrl,
+  ].filter(line=>line!==null).join('\n');
+
   const gmailHref=`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines)}`;
-  return {to,subject,body:bodyLines,mailtoHref,gmailHref,receiptNo,shareUrl};
+  const mailtoHref=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines)}`;
+  const whatsappHref=cleanedPhone
+    ?`https://wa.me/${cleanedPhone}?text=${encodeURIComponent(whatsappText)}`
+    :`https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappText)}`;
+
+  return {isReceipt,docTitle,to,phone,cleanedPhone,subject,body:bodyLines,whatsappText,mailtoHref,gmailHref,whatsappHref,receiptNo,shareUrl};
 }
 
 function premiumReceiptSheetMarkup(invoice,payment,projectOverride=null){
   const p=projectOverride||projectById(invoice.projectId);
   const client=clientById(invoice.clientId);
   const bd=invoiceBreakdown(invoice,p);
+  const isReceipt=Boolean(payment)||invoice.status==='paid'||Number(invoice.paidAmount||0)>0;
   const currency=invoice.currency||payment?.currency||bd.currency||'NGN';
-  const receiptNo=receiptNoFor(invoice,payment);
-  const paidAmt=Number(payment?.amount||invoice.paidAmount||bd.total);
+  const docNo=isReceipt?receiptNoFor(invoice,payment):(invoice.invoiceNo||invoice.id);
+  const paidAmt=Number(payment?.amount||invoice.paidAmount||0);
+  const balanceDue=Number(invoice.balance??bd.balance??bd.total);
   const method=String(payment?.method||'Bank Transfer').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
-  const verifiedDate=dateLabel(payment?.verifiedAt||payment?.createdAt||invoice.issuedAt);
+  const verifiedDate=dateLabel(isReceipt?(payment?.verifiedAt||payment?.createdAt||invoice.issuedAt):(invoice.issuedAt||invoice.createdAt));
   const brand=state.settings?.brandName||'Wiscode Studio';
   const company=state.settings?.registeredCompanyName||'Wiscode Innovations Limited';
   const regNo=state.settings?.registrationNumber||'';
@@ -1126,13 +1161,13 @@ function premiumReceiptSheetMarkup(invoice,payment,projectOverride=null){
         <div class="receipt-brand">
           <div class="receipt-logo-box"><img src="./assets/studiodesk-mark.png" alt="${esc(brand)}" /></div>
           <div>
-            <span class="receipt-kicker">${esc(brand)} · OFFICIAL RECEIPT</span>
-            <h2 class="receipt-no">${esc(receiptNo)}</h2>
+            <span class="receipt-kicker">${esc(brand)} · ${isReceipt?'OFFICIAL RECEIPT':'OFFICIAL INVOICE'}</span>
+            <h2 class="receipt-no">${esc(docNo)}</h2>
           </div>
         </div>
         <div class="receipt-verified-badge">
           <span class="receipt-verified-dot" aria-hidden="true"></span>
-          <span>PAYMENT VERIFIED</span>
+          <span>${isReceipt?'PAYMENT VERIFIED':'INVOICE ISSUED'}</span>
         </div>
       </div>
 
@@ -1140,7 +1175,7 @@ function premiumReceiptSheetMarkup(invoice,payment,projectOverride=null){
         <div class="receipt-meta-cell">
           <span>BILLED TO</span>
           <strong>${esc(invoice.clientName||client?.name||'Valued Client')}</strong>
-          <small>${esc(client?.email||invoice.receiptSentTo||'Client Vault Account')}</small>
+          <small>${esc(client?.email||invoice.receiptSentTo||client?.phone||'Client Vault Account')}</small>
         </div>
         <div class="receipt-meta-cell">
           <span>PROJECT</span>
@@ -1148,9 +1183,9 @@ function premiumReceiptSheetMarkup(invoice,payment,projectOverride=null){
           <small>Invoice ${esc(invoice.invoiceNo||invoice.id)}</small>
         </div>
         <div class="receipt-meta-cell">
-          <span>VERIFIED DATE</span>
+          <span>${isReceipt?'VERIFIED DATE':'ISSUED DATE'}</span>
           <strong>${esc(verifiedDate)}</strong>
-          <small>${esc(method)}${payment?.reference?` · ${esc(payment.reference)}`:''}</small>
+          <small>${isReceipt?`${esc(method)}${payment?.reference?` · ${esc(payment.reference)}`:''}`:(invoice.dueDate?`Due ${esc(dateLabel(invoice.dueDate))}`:'Due as agreed')}</small>
         </div>
       </div>
 
@@ -1179,57 +1214,66 @@ function premiumReceiptSheetMarkup(invoice,payment,projectOverride=null){
 
       <div class="receipt-summary-grid">
         <div class="receipt-payment-note">
-          <span>SETTLEMENT RECORD</span>
-          <p>${esc(invoice.notes||`Payment confirmed and applied to ${invoice.invoiceNo||'invoice'}. Thank you for partnering with ${brand}.`)}</p>
+          <span>${isReceipt?'SETTLEMENT RECORD':'INVOICE NOTES'}</span>
+          <p>${esc(invoice.notes||(isReceipt?`Payment confirmed and applied to ${invoice.invoiceNo||'invoice'}. Thank you for partnering with ${brand}.`:`Itemized invoice issued by ${brand}. Please reference ${invoice.invoiceNo||invoice.id} when completing payment.`))}</p>
         </div>
         <div class="receipt-totals-box">
           <div class="receipt-total-line"><span>Subtotal</span><strong class="receipt-mono">${fmt(bd.subtotal,currency)}</strong></div>
           ${bd.discount>0?`<div class="receipt-total-line"><span>Discount</span><strong class="receipt-mono">-${fmt(bd.discount,currency)}</strong></div>`:''}
           ${bd.taxRate>0?`<div class="receipt-total-line"><span>Tax (${bd.taxRate}%)</span><strong class="receipt-mono">${fmt(bd.taxAmount,currency)}</strong></div>`:''}
           <div class="receipt-total-line"><span>Invoice Total</span><strong class="receipt-mono">${fmt(bd.total,currency)}</strong></div>
-          <div class="receipt-total-line paid-highlight"><span>Amount Paid</span><strong class="receipt-mono">${fmt(paidAmt,currency)}</strong></div>
-          <div class="receipt-total-line"><span>Remaining Balance</span><strong class="receipt-mono">${fmt(invoice.balance??bd.balance,currency)}</strong></div>
+          ${isReceipt
+            ?`<div class="receipt-total-line paid-highlight"><span>Amount Paid</span><strong class="receipt-mono">${fmt(paidAmt||bd.total,currency)}</strong></div>
+              <div class="receipt-total-line"><span>Remaining Balance</span><strong class="receipt-mono">${fmt(balanceDue,currency)}</strong></div>`
+            :`<div class="receipt-total-line paid-highlight"><span>Balance Due</span><strong class="receipt-mono">${fmt(balanceDue,currency)}</strong></div>`}
         </div>
       </div>
 
       <div class="receipt-sheet-foot">
         <span>${esc(company)}${regNo?` · RC ${esc(regNo)}`:''}</span>
-        <span>VERIFIED ELECTRONIC RECEIPT · ${esc(invoice.invoiceNo||invoice.id)}</span>
+        <span>${isReceipt?'VERIFIED ELECTRONIC RECEIPT':'OFFICIAL ELECTRONIC INVOICE'} · ${esc(invoice.invoiceNo||invoice.id)}</span>
       </div>
     </article>
   `;
 }
 
 function receiptShareModal(invoice,payment){
-  const emailData=receiptEmailPayload(invoice,payment);
-  return `${modalHead('OFFICIAL RECEIPT & CLIENT DELIVERY',emailData.receiptNo,'Review the luxury itemized receipt, share the dedicated client link, or dispatch directly to the client’s email.')}
+  const shareData=receiptEmailPayload(invoice,payment);
+  const headingKicker=shareData.isReceipt?'OFFICIAL RECEIPT & CLIENT SHARING':'INVOICE & CLIENT SHARING';
+  return `${modalHead(headingKicker,shareData.receiptNo,'Review the itemized breakdown and share directly with your client via Gmail, WhatsApp, or a direct link — no email API keys required.')}
     ${premiumReceiptSheetMarkup(invoice,payment)}
     <div class="receipt-email-panel" data-receipt-email-panel="${esc(invoice.id)}">
       <div class="receipt-email-head">
         <div>
-          <span class="eyebrow">SEND RECEIPT VIA CLIENT EMAIL</span>
-          <p class="drive-upload-copy">Pre-filled with the client’s email, itemized order list, verified payment summary, and shareable receipt portal link.</p>
+          <span class="eyebrow">SHARE WITH CLIENT</span>
+          <p class="drive-upload-copy">Opens Gmail compose or WhatsApp in a new tab with the client’s details, itemized list, totals, and share link pre-filled.</p>
         </div>
-        ${invoice.receiptSentAt?`<span class="drive-synced-tag">EMAILED TO ${esc(invoice.receiptSentTo||'CLIENT')}</span>`:''}
+        ${invoice.receiptSentAt?`<span class="drive-synced-tag">SHARED · ${esc(invoice.receiptSentTo||'CLIENT')}</span>`:''}
       </div>
       <div class="form-grid two">
         <label>Client Email Address
-          <input type="email" id="receipt-client-email" value="${esc(emailData.to)}" placeholder="client@company.com" />
+          <input type="email" id="receipt-client-email" value="${esc(shareData.to)}" placeholder="client@company.com" />
         </label>
-        <label>Shareable Client Receipt Link
-          <div class="handover-url-row">
-            <input type="text" id="receipt-share-url" readonly value="${esc(emailData.shareUrl)}" />
-            <button type="button" class="secondary-button compact" data-copy-receipt-url="${esc(emailData.shareUrl)}">Copy Link</button>
-          </div>
+        <label>Client WhatsApp / Phone Number
+          <input type="tel" id="receipt-client-phone" value="${esc(shareData.phone)}" placeholder="+234 800 000 0000" />
         </label>
       </div>
-      <label class="receipt-note-label">Optional Personal Note in Email
-        <input type="text" id="receipt-email-note" placeholder="Thank you for your prompt payment — attached is your official receipt." />
-      </label>
+      <div class="form-grid two">
+        <label>Shareable Client Link
+          <div class="handover-url-row">
+            <input type="text" id="receipt-share-url" readonly value="${esc(shareData.shareUrl)}" />
+            <button type="button" class="secondary-button compact" data-copy-receipt-url="${esc(shareData.shareUrl)}">Copy Link</button>
+          </div>
+        </label>
+        <label>Optional Personal Note
+          <input type="text" id="receipt-email-note" placeholder="${shareData.isReceipt?'Thank you for your prompt payment — here is your receipt.':'Here is your itemized invoice — please let us know if you have any questions.'}" />
+        </label>
+      </div>
       <div class="receipt-action-bar">
-        <a id="receipt-mailto-btn" class="primary-button" href="${esc(emailData.mailtoHref)}" data-send-receipt-email="${esc(invoice.id)}">Send Receipt to Client Mail ↗</a>
-        <a id="receipt-gmail-btn" class="secondary-button" href="${esc(emailData.gmailHref)}" target="_blank" rel="noopener noreferrer" data-send-receipt-email="${esc(invoice.id)}">Open in Gmail ↗</a>
-        <button type="button" class="secondary-button" data-copy-receipt-email="${esc(invoice.id)}">Copy Email Text</button>
+        <a id="receipt-gmail-btn" class="primary-button" href="${esc(shareData.gmailHref)}" target="_blank" rel="noopener noreferrer" data-send-receipt-channel="gmail">Send via Gmail ↗</a>
+        <a id="receipt-whatsapp-btn" class="whatsapp-share-btn" href="${esc(shareData.whatsappHref)}" target="_blank" rel="noopener noreferrer" data-send-receipt-channel="whatsapp">Share via WhatsApp ↗</a>
+        <a id="receipt-mailto-btn" class="secondary-button" href="${esc(shareData.mailtoHref)}" data-send-receipt-channel="mailto">Mail App Fallback ↗</a>
+        <button type="button" class="secondary-button" data-copy-receipt-email="${esc(invoice.id)}">Copy Summary</button>
         <button type="button" class="secondary-button" data-download-receipt-pdf="${esc(invoice.id)}">Download PDF</button>
         <button type="button" class="secondary-button" data-preview-receipt-portal="${esc(invoice.id)}">Preview Shared Page ↗</button>
       </div>
@@ -1599,7 +1643,7 @@ function bindShared(root=document){
   qa('[data-submit-payment]').forEach(b=>{const inv=state.workspace.invoices.find(i=>i.id===b.dataset.submitPayment);b.onclick=()=>inv&&openModal(paymentModal(inv));});
   qa('[data-verify-payment]').forEach(b=>b.onclick=()=>runAction(async()=>{const pay=state.workspace.payments.find(x=>x.id===b.dataset.verifyPayment),inv=state.workspace.invoices.find(i=>i.id===pay?.invoiceId);if(pay&&confirm(`Verify ${fmt(pay.amount,pay.currency||'NGN')} as received?`)){if(BYPASS_AUTH_FOR_UI_PREVIEW){const amt=Number(pay.amount||0);state.workspace.payments=state.workspace.payments.map(x=>x.id===pay.id?{...x,status:'verified',verifiedAt:new Date().toISOString().slice(0,10)}:x);if(inv){const nextPaid=Number(inv.paidAmount||0)+amt,nextBal=Math.max(0,Number(inv.amount||0)-nextPaid);state.workspace.invoices=state.workspace.invoices.map(x=>x.id===inv.id?{...x,paidAmount:nextPaid,balance:nextBal,status:nextBal<=0?'paid':'partially_paid'}:x);}render();}else{await verifyPayment(pay,inv);}toast('Payment verified. Receipt is now ready to share.');}},b));
   qa('[data-print-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.printInvoice);if(i)openPrintDocument(i.invoiceNo||'Invoice',invoiceDoc(i));});
-  qa('[data-share-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.shareInvoice);if(i)shareInvoice(i);});
+  qa('[data-share-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.shareInvoice);if(i)openModal(receiptShareModal(i,latestVerifiedPaymentFor(i)||null));});
   qa('[data-receipt-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.receiptInvoice),pay=latestVerifiedPaymentFor(i);if(i&&pay)openModal(receiptShareModal(i,pay));else toast('No verified payment found for this invoice.','error');});
 
   qa('[data-edit-expense]').forEach(b=>{const x=state.workspace.expenses.find(v=>v.id===b.dataset.editExpense);b.onclick=()=>x&&openModal(expenseModal(x));});
@@ -1817,38 +1861,55 @@ function bind(){
   $$('[data-action="enable-notifications"]').forEach(b=>b.onclick=()=>runAction(enableNotifications,b));
   $$('[data-action="test-notification"]').forEach(b=>b.onclick=()=>runAction(testNotification,b));
   $$('[data-print-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.printInvoice);if(i)openPrintDocument(i.invoiceNo||'Invoice',invoiceDoc(i));});
-  $$('[data-share-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.shareInvoice);if(i)shareInvoice(i);});
+  $$('[data-share-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.shareInvoice);if(i)openModal(receiptShareModal(i,latestVerifiedPaymentFor(i)||null));});
   $$('[data-receipt-invoice]').forEach(b=>b.onclick=()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.receiptInvoice),pay=latestVerifiedPaymentFor(i);if(i&&pay)openModal(receiptShareModal(i,pay));else toast('No verified payment found for this invoice.','error');});
-  $$('[data-copy-receipt-url]').forEach(b=>b.onclick=async()=>{const url=b.dataset.copyReceiptUrl;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(url);else{const input=$('#receipt-share-url');input?.select();document.execCommand?.('copy');}toast('Shareable receipt link copied to clipboard.');}catch{toast('Copy the receipt link from the box above.','error');}});
-  $$('[data-copy-receipt-email]').forEach(b=>b.onclick=async()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.copyReceiptEmail);const pay=latestVerifiedPaymentFor(i);if(!i||!pay)return;const email=$('#receipt-client-email')?.value||'',note=$('#receipt-email-note')?.value||'';const payload=receiptEmailPayload(i,pay,{recipientEmail:email,personalNote:note});const full=`To: ${payload.to}\nSubject: ${payload.subject}\n\n${payload.body}`;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(full);toast('Full itemized receipt email copied to clipboard.');}catch{toast('Could not copy email text.','error');}});
-  $$('[data-download-receipt-pdf]').forEach(b=>b.onclick=()=>{const id=b.dataset.downloadReceiptPdf;const i=(state.workspace.invoices||[]).find(x=>x.id===id)||state.receiptBundleData?.invoice;const pay=i?(latestVerifiedPaymentFor(i)||state.receiptBundleData?.payment):null;if(i&&pay)shareDocumentPdf(receiptDocumentTitle(i,pay),invoiceDoc(i,true,pay));else toast('Receipt PDF unavailable.','error');});
+  $$('[data-copy-receipt-url]').forEach(b=>b.onclick=async()=>{const url=b.dataset.copyReceiptUrl;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(url);else{const input=$('#receipt-share-url');input?.select();document.execCommand?.('copy');}toast('Shareable link copied to clipboard.');}catch{toast('Copy the link from the box above.','error');}});
+  $$('[data-copy-receipt-email]').forEach(b=>b.onclick=async()=>{const i=state.workspace.invoices.find(x=>x.id===b.dataset.copyReceiptEmail);if(!i)return;const pay=latestVerifiedPaymentFor(i)||null;const email=$('#receipt-client-email')?.value||'',phone=$('#receipt-client-phone')?.value||'',note=$('#receipt-email-note')?.value||'';const payload=receiptEmailPayload(i,pay,{recipientEmail:email,recipientPhone:phone,personalNote:note});const full=`Subject: ${payload.subject}\n\n${payload.body}`;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(full);toast('Itemized summary copied to clipboard.');}catch{toast('Could not copy summary text.','error');}});
+  $$('[data-download-receipt-pdf]').forEach(b=>b.onclick=()=>{const id=b.dataset.downloadReceiptPdf;const i=(state.workspace.invoices||[]).find(x=>x.id===id)||state.receiptBundleData?.invoice;const pay=i?(latestVerifiedPaymentFor(i)||state.receiptBundleData?.payment||null):null;if(i&&pay)shareDocumentPdf(receiptDocumentTitle(i,pay),invoiceDoc(i,true,pay));else if(i)shareDocumentPdf(i.invoiceNo||'Invoice',invoiceDoc(i,false,null));else toast('PDF unavailable.','error');});
   $$('[data-preview-receipt-portal]').forEach(b=>b.onclick=()=>{const id=b.dataset.previewReceiptPortal;if(!id)return;state.modal='';state.activeProjectId=null;state.handoverProjectId='';state.receiptInvoiceId=id;if(typeof history!=='undefined'&&history.pushState){history.pushState({receipt:id},'',`?receipt=${encodeURIComponent(id)}`);}render();});
   $$('[data-action="exit-receipt"]').forEach(b=>b.onclick=()=>{state.receiptInvoiceId='';state.receiptBundleData=null;state.route='finance';if(typeof history!=='undefined'&&history.pushState){history.pushState({},'',`${location.pathname}#/finance`);}render();});
   $$('[data-action="print-receipt-portal"]').forEach(b=>b.onclick=()=>window.print());
   const receiptPanel=$('[data-receipt-email-panel]');
   if(receiptPanel){
     const invId=receiptPanel.dataset.receiptEmailPanel;
-    const syncReceiptEmailLinks=()=>{
-      const inv=state.workspace.invoices.find(x=>x.id===invId),pay=latestVerifiedPaymentFor(inv);
-      if(!inv||!pay)return;
+    const syncReceiptShareLinks=()=>{
+      const inv=state.workspace.invoices.find(x=>x.id===invId);
+      if(!inv)return null;
+      const pay=latestVerifiedPaymentFor(inv)||null;
       const to=$('#receipt-client-email',receiptPanel)?.value||'';
+      const phone=$('#receipt-client-phone',receiptPanel)?.value||'';
       const note=$('#receipt-email-note',receiptPanel)?.value||'';
-      const payload=receiptEmailPayload(inv,pay,{recipientEmail:to,personalNote:note});
-      const mailtoBtn=$('#receipt-mailto-btn',receiptPanel);
+      const payload=receiptEmailPayload(inv,pay,{recipientEmail:to,recipientPhone:phone,personalNote:note});
       const gmailBtn=$('#receipt-gmail-btn',receiptPanel);
-      if(mailtoBtn)mailtoBtn.href=payload.mailtoHref;
+      const whatsappBtn=$('#receipt-whatsapp-btn',receiptPanel);
+      const mailtoBtn=$('#receipt-mailto-btn',receiptPanel);
       if(gmailBtn)gmailBtn.href=payload.gmailHref;
+      if(whatsappBtn)whatsappBtn.href=payload.whatsappHref;
+      if(mailtoBtn)mailtoBtn.href=payload.mailtoHref;
+      return {inv,pay,payload,to:String(to).trim(),phone:String(phone).trim(),note:String(note).trim()};
     };
-    $('#receipt-client-email',receiptPanel)?.addEventListener('input',syncReceiptEmailLinks);
-    $('#receipt-email-note',receiptPanel)?.addEventListener('input',syncReceiptEmailLinks);
-    $$('[data-send-receipt-email]',receiptPanel).forEach(link=>link.addEventListener('click',e=>{
-      const to=String($('#receipt-client-email',receiptPanel)?.value||'').trim();
-      if(!to){e.preventDefault();toast('Enter the client email address first.','error');$('#receipt-client-email',receiptPanel)?.focus();return;}
-      syncReceiptEmailLinks();
+    const markReceiptShared=(recipientLabel)=>{
       const nowIso=new Date().toISOString();
-      state.workspace.invoices=state.workspace.invoices.map(x=>x.id===invId?{...x,receiptSentTo:to,receiptSentAt:nowIso}:x);
-      if(!BYPASS_AUTH_FOR_UI_PREVIEW){recordReceiptSent(invId,to).catch(()=>{});}
-      toast(`Receipt prepared for ${to}.`);
+      state.workspace.invoices=state.workspace.invoices.map(x=>x.id===invId?{...x,receiptSentTo:recipientLabel,receiptSentAt:nowIso}:x);
+      if(!BYPASS_AUTH_FOR_UI_PREVIEW){recordReceiptSent(invId,recipientLabel).catch(()=>{});}
+    };
+    $('#receipt-client-email',receiptPanel)?.addEventListener('input',syncReceiptShareLinks);
+    $('#receipt-client-phone',receiptPanel)?.addEventListener('input',syncReceiptShareLinks);
+    $('#receipt-email-note',receiptPanel)?.addEventListener('input',syncReceiptShareLinks);
+    $$('[data-send-receipt-channel]',receiptPanel).forEach(link=>link.addEventListener('click',()=>{
+      const ctx=syncReceiptShareLinks();
+      if(!ctx)return;
+      const channel=link.dataset.sendReceiptChannel;
+      if(channel==='whatsapp'){
+        markReceiptShared(ctx.phone||'WhatsApp');
+        toast(ctx.phone?`Opening WhatsApp for ${ctx.phone}.`:'Opening WhatsApp share sheet.');
+      }else if(channel==='gmail'){
+        markReceiptShared(ctx.to||'Gmail');
+        toast(ctx.to?`Opening Gmail compose for ${ctx.to}.`:'Opening Gmail compose.');
+      }else{
+        markReceiptShared(ctx.to||'Mail App');
+        toast(ctx.to?`Opening mail app for ${ctx.to}.`:'Opening mail app.');
+      }
     }));
   }
   $$('[data-print-contract]').forEach(b=>b.onclick=()=>{const c=state.workspace.contracts.find(x=>x.id===b.dataset.printContract);if(c)openPrintDocument(c.title||'Project Agreement',contractDoc(c));});
@@ -1934,7 +1995,7 @@ async function bootstrap(){
       try{state.profile=await getCurrentUserProfile();state.profileLoadError=null;}catch(err){console.error('Profile load failed',err);state.profile=null;state.profileLoadError=err||new Error('Could not reach Firestore');}
       const saved=sessionStorage.getItem('studiodeskWorkspaceRole');
       if(saved&&rolesOf(state.profile).includes(saved))state.workspaceRole=saved;else sessionStorage.removeItem('studiodeskWorkspaceRole');
-      if(state.profile?.status==='active'&&state.route==='login')state.route='dashboard';
+      if(state.profile?.status==='active'&&['','public','login'].includes(state.route))state.route='dashboard';
     }
     await startWorkspace();render();
     if(user&&!user.isAnonymous){

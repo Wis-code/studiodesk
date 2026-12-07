@@ -3411,6 +3411,27 @@ legend {
   justify-content: center;
 }
 
+.whatsapp-share-btn {
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(37, 211, 102, 0.45);
+  background: rgba(37, 211, 102, 0.14);
+  color: #5CF294;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.whatsapp-share-btn:hover {
+  border-color: #25D366;
+  background: rgba(37, 211, 102, 0.24);
+  color: #FFFFFF;
+  box-shadow: 0 0 12px rgba(37, 211, 102, 0.3);
+  transform: translateY(-1px);
+}
+
 .receipt-portal-actions {
   display: flex;
   align-items: center;
